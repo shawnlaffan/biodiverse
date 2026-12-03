@@ -353,16 +353,12 @@ sub run {
             EOT
         ;
 
-        if ($min_res_e) {
-            my $p = List::Util::first {$_->get_name eq 'raster_cellsize_e'} @$table_params;
-            $p->set_min($min_res_e);
-            my $tt = $tt_template =~ s/%MIN_RES%/$min_res_e/r;
-            $p->set_tooltip($tt);
-        }
-        if ($min_res_n) {
-            my $p = List::Util::first {$_->get_name eq 'raster_cellsize_n'} @$table_params;
-            $p->set_min($min_res_n);
-            my $tt = $tt_template =~ s/%MIN_RES%/$min_res_n/r;
+        use experimental qw/for_list/;
+        for my ($name, $val) (raster_cellsize_e => $min_res_e, raster_cellsize_n => $min_res_n) {
+            next if !$val;
+            my $p = List::Util::first {$_->get_name eq $name} @$table_params;
+            $p->set_min($val);
+            my $tt = $tt_template =~ s/%MIN_RES%/$val/r;
             $p->set_tooltip($tt);
         }
     }

@@ -346,13 +346,24 @@ sub run {
             $min_res_n = List::Util::min ($tf_yy, $min_res_n // $tf_yy);
         }
 
+        my $tt_template =<<~"EOT"
+            The minimum cellsize is %MIN_RES% to be consistent with the input data.
+            If you want a smaller size then the input rasters can be resampled using
+            a GIS or other geospatial tools.
+            EOT
+        ;
+
         if ($min_res_e) {
-            my $p_e = List::Util::first {$_->get_name eq 'raster_cellsize_e'} @$table_params;
-            $p_e->set_min($min_res_e);
+            my $p = List::Util::first {$_->get_name eq 'raster_cellsize_e'} @$table_params;
+            $p->set_min($min_res_e);
+            my $tt = $tt_template =~ s/%MIN_RES%/$min_res_e/r;
+            $p->set_tooltip($tt);
         }
         if ($min_res_n) {
-            my $p_n = List::Util::first {$_->get_name eq 'raster_cellsize_n'} @$table_params;
-            $p_n->set_min($min_res_n);
+            my $p = List::Util::first {$_->get_name eq 'raster_cellsize_n'} @$table_params;
+            $p->set_min($min_res_n);
+            my $tt = $tt_template =~ s/%MIN_RES%/$min_res_n/r;
+            $p->set_tooltip($tt);
         }
     }
 

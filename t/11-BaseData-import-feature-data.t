@@ -158,7 +158,7 @@ sub test_import_roundtrip_shapefile {
         if ($e) {
             diag "$fname:";
             foreach my $ext (qw /shp dbf shx/) {
-                diag 'size: ' . Biodiverse::Common->get_file_size_aa ("${fname}.${ext}");
+                diag 'size: ' . Biodiverse::Common::IO->get_file_size_aa ("${fname}.${ext}");
             }
         }
 

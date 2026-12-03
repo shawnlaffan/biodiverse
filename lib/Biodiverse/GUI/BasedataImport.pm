@@ -1505,7 +1505,10 @@ sub make_filename_dialog {
     use Cwd;
     $filechooser->set_current_folder_uri( getcwd() );
 
-    my @params = (
+    my $import_type_combo = $dlgxml->get_object($importmethod_combo);
+    $import_type_combo->set_active(0);
+
+    state %param_data = (
         text => {
             name     => 'txt and csv files',
             patterns => [ qw/csv txt/ ],
@@ -1529,16 +1532,33 @@ sub make_filename_dialog {
         },
     );
 
-    use experimental qw /for_list/;
-    foreach my ($type, $data) (@params) {
-        my $f = Gtk3::FileFilter->new();
-        foreach my $pat (@{$data->{patterns}}) {
-            $f->add_pattern("*.$pat");
+    my $cb_filters = sub {
+        #  clear existing
+        #  - a little clunky since we always re-add 'all files'
+        my $existing_filters = $filechooser->list_filters;
+        foreach my $ff (@$existing_filters) {
+            $filechooser->remove_filter($ff);
         }
-        $f->set_name($data->{name} // $type);
-        $filechooser->add_filter($f);
-        $file_filters{$type} = $f;
-    }
+        my $active_choice = lc $import_type_combo->get_active_text;
+        foreach my $key ($active_choice, 'all files') {
+            my $f = Gtk3::FileFilter->new();
+            my $data = $param_data{$key};
+            foreach my $pat (@{$data->{patterns}}) {
+                $f->add_pattern("*.$pat");
+            }
+            $f->set_name($data->{name} // $key);
+            $filechooser->add_filter($f);
+            $file_filters{$key} = $f;
+        }
+        $filechooser->set_filter($file_filters{$active_choice});
+    };
+
+    $import_type_combo->signal_connect(
+        changed => $cb_filters,
+    );
+
+    #  trigger on setup
+    $cb_filters->();
 
     $filechooser->set_select_multiple(1);
     $filechooser->signal_connect(
@@ -1556,28 +1576,7 @@ sub make_filename_dialog {
         [ $gui, $dlgxml ],
     );
 
-    $dlgxml->get_object($file_format)->set_active(0);
-    $dlgxml->get_object($importmethod_combo)->signal_connect(
-        changed => \&on_import_method_changed,
-        [ $gui, $dlgxml ],
-    );
-
     return ( $dlgxml, $dlg );
-}
-
-sub on_import_method_changed {
-
-    # change file filter used
-    my $format_combo = shift;
-    my $args         = shift;
-    my ( $gui, $dlgxml ) = @$args;
-
-    my $active_choice = lc $format_combo->get_active_text;
-    my $f_widget      = $dlgxml->get_object($filechooser_input);
-
-    $f_widget->set_filter($file_filters{$active_choice});
-
-    return;
 }
 
 sub on_file_changed {

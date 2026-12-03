@@ -51,6 +51,7 @@ use parent qw {
     Biodiverse::Common::IO
     Biodiverse::Common::Caching
     Biodiverse::Common::CSV
+    Biodiverse::Common::Metadata
     Biodiverse::Common
     Biodiverse::BaseData::Import
     Biodiverse::BaseData::ManageOutputs

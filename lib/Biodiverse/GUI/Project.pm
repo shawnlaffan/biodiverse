@@ -779,7 +779,7 @@ sub select_phylogeny_iter {
 }
 
 sub delete_base_data {
-    my ($self, $bd) = @_;
+    my ($self, $bd, $no_warn) = @_;
     $bd ||= $self->get_selected_base_data;
 
     #  drop out if nothing here
@@ -797,7 +797,7 @@ sub delete_base_data {
             last;
         }
     }
-    warn 'Basedata not found' if !$found;
+    warn 'Basedata not found' if !$no_warn && !$found;
 
     # $self->basedata_output_model_init;
 

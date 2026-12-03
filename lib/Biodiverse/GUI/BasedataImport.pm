@@ -1049,7 +1049,7 @@ sub cleanup_new_basedatas {
 
         # check if newly created
         next if !$bdata_is_new->{$file};
-        $gui->get_project->delete_base_data( $brefs->{$file} );
+        $gui->get_project->delete_base_data( $brefs->{$file}, 'no warn' );
     }
     return;
 }

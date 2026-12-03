@@ -173,7 +173,8 @@ sub fill {
         # Add a tooltip
         my $tip_text = $param->get_tooltip;
         if ($tip_text) {
-            $label->set_tooltip_text ($tip_text);
+            # $label->set_tooltip_text ($tip_text);
+            $widget->set_tooltip_text ($tip_text);
         }
 
         #  can we shrink the widget vertically?  Seems not.

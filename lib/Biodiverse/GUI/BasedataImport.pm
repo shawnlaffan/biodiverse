@@ -329,6 +329,31 @@ sub run {
             my $default_val = $defaults{$param_name};
             $param->set_default ($default_val);
         }
+
+        my ($min_res_e, $min_res_n);
+        foreach my $fname (@filenames) {
+            my $r = Geo::GDAL::FFI::Open( path($fname)->stringify() );
+            my @tf = $r->GetGeoTransform();
+            my ( $tf_x0, $tf_xx, $tf_xy, $tf_y0, $tf_yx, $tf_yy ) = @tf;
+            if ($tf_xy || $tf_yx) {
+                #  skewed data - let the user work it out
+                ($min_res_e, $min_res_n) = (undef, undef);
+                last
+            }
+            $tf_xx = abs($tf_xx);
+            $tf_yy = abs($tf_yy);  #  these are often negative as they start from the top
+            $min_res_e = List::Util::min ($tf_xx, $min_res_e // $tf_xx);
+            $min_res_n = List::Util::min ($tf_yy, $min_res_n // $tf_yy);
+        }
+
+        if ($min_res_e) {
+            my $p_e = List::Util::first {$_->get_name eq 'raster_cellsize_e'} @$table_params;
+            $p_e->set_min($min_res_e);
+        }
+        if ($min_res_n) {
+            my $p_n = List::Util::first {$_->get_name eq 'raster_cellsize_n'} @$table_params;
+            $p_n->set_min($min_res_n);
+        }
     }
 
     # Build widgets for parameters

@@ -359,7 +359,8 @@ sub run {
             my $p = List::Util::first {$_->get_name eq $name} @$table_params;
             $p->set_min($val);
             my $tt = $tt_template =~ s/%MIN_RES%/$val/r;
-            $p->set_tooltip($tt);
+            my $t = $p->get_tooltip // '';
+            $p->set_tooltip("$t\n$tt");
         }
     }
 

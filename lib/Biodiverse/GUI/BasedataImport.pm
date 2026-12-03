@@ -317,15 +317,17 @@ sub run {
         @cell_sizes   = $basedata_ref->get_cell_sizes;
         @cell_origins = $basedata_ref->get_cell_origins;
 
-        foreach my $thisp (@$table_params) {
-            $thisp->set_default( $cell_origins[0] )
-              if ( $thisp->get_name eq 'raster_origin_e' );
-            $thisp->set_default( $cell_origins[1] )
-              if ( $thisp->get_name eq 'raster_origin_n' );
-            $thisp->set_default( $cell_sizes[0] )
-              if ( $thisp->get_name eq 'raster_cellsize_e' );
-            $thisp->set_default( $cell_sizes[1] )
-              if ( $thisp->get_name eq 'raster_cellsize_n' );
+        my %defaults = (
+            raster_origin_e   => $cell_origins[0],
+            raster_origin_n   => $cell_origins[1],
+            raster_cellsize_e => $cell_sizes[0],
+            raster_cellsize_n => $cell_sizes[1],
+        );
+
+        foreach my $param (grep {exists $defaults{$_->get_name}} @$table_params) {
+            my $param_name  = $param->get_name;
+            my $default_val = $defaults{$param_name};
+            $param->set_default ($default_val);
         }
     }
 

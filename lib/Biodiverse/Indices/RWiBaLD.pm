@@ -22,7 +22,7 @@ my %rwibald_indices_metadata = (
         distribution => 'divergent',
     },
     RWIBALD_CODES       => {
-        description  => 'RWiBaLD codes, 1=palaeo, 2=neo, 3=meso',
+        description  => 'RWiBaLD codes, 1=neo, 2=meso, 3=palaeo',
         type         => 'list',
         distribution => 'categorical',
         colours      => {

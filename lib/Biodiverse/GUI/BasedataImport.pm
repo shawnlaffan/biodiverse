@@ -540,27 +540,11 @@ sub run {
         }
 
         if (!!$read_format_is_shp) {
-            FILE:
-              foreach my $filelist ( values %multiple_file_lists ) {
-                foreach my $file (@$filelist) {
-                    #  not sure we want to go through the lot - what if we have 1000 point files?
-                    my ($ds_name, $layer_name)
-                        = Biodiverse::Common::IO->_parse_gdal_dataset_layer_string_aa($file);
-                    my $ds  = eval {
-                        Geo::GDAL::FFI::Open($ds_name);
-                    };
-                    croak $@ if $@;
-                    my $schema     = $ds->GetLayer->GetDefn->GetSchema;
-                    my $shape_type = $schema->{GeometryFields}[0]{Type};
-
-                    next if $shape_type =~ /point/i;
-
-                    my $count_shapexy = grep {$_ =~ /\:shape_[xy]/} @group_col_names;
-                    croak "polygon and polyline imports must have :shape_x and :shape_y columns specified\n"
-                      if $count_shapexy != 2;
-                    last FILE;  #  all is ok if the first case passes
-                }
-            }
+            #  croaks if not valid
+            check_feature_data_validity (
+                file_lists      => \%multiple_file_lists,
+                group_col_names => \@group_col_names,
+            );
         }
         elsif (!!$read_format_is_spreadsheet) {
             #  repetition is perhaps overkill but 
@@ -2382,4 +2366,35 @@ sub get_columnar_import_settings {
 
     return $column_settings;
 }
+
+sub check_feature_data_validity {
+    my %args = @_;
+
+    my \%multiple_file_lists = $args{file_lists};
+    my \@group_col_names     = $args{group_col_names};
+
+    foreach my $filelist ( values %multiple_file_lists ) {
+        foreach my $file (@$filelist) {
+            #  not sure we want to go through the lot - what if we have 1000 point files?
+            my ($ds_name, $layer_name)
+                = Biodiverse::Common::IO->_parse_gdal_dataset_layer_string_aa($file);
+            my $ds  = eval {
+                Geo::GDAL::FFI::Open($ds_name);
+            };
+            croak $@ if $@;
+            my $schema     = $ds->GetLayer->GetDefn->GetSchema;
+            my $shape_type = $schema->{GeometryFields}[0]{Type};
+
+            next if $shape_type =~ /point/i;
+
+            my $count_shapexy = grep {$_ =~ /\:shape_[xy]/} @group_col_names;
+            croak "polygon and polyline imports must have :shape_x and :shape_y columns specified\n"
+                if $count_shapexy != 2;
+            return;  #  all is ok if the first case passes
+        }
+    }
+
+}
+
+
 1;

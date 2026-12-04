@@ -323,49 +323,10 @@ sub run {
         my ( @line2_cols, @header );
 
         if ( !!$read_format_is_text ) {
-
-            my $fh = $gui->get_project->get_file_handle (
-               file_name => $filename_utf8,
-               use_bom   => 1,
+            (\@line2_cols, \@header) = get_txt_cols_and_header (
+                filename => $filenames[0],
+                gui      => $gui,
             );
-
-            my $csv_obj = $gui->get_project->get_csv_object_using_guesswork(
-                fname => $filename_utf8,
-            );
-
-            #  Sometimes we have \r as a separator which messes
-            #  up the csv2list calls.  We should really just use
-            #  csv->get_line directly, but csv2list has other
-            #  error handling code
-            local $/ = $csv_obj->eol;
-
-            my $line = <$fh>;
-            @header = $gui->get_project->csv2list(
-                string     => $line,
-                csv_object => $csv_obj,
-            );
-
-            #  R data frames are saved missing the first field in the header
-            my $is_r_data_frame = check_if_r_data_frame(
-                file       => $filenames[0],
-                csv_object => $csv_obj,
-            );
-
-            #  add a field to the header if needed
-            if ($is_r_data_frame) {
-                unshift @header, ':R_data_frame_col_0:';
-            }
-
-            # check data, if additional lines in data, append in column list.
-            if ( !$fh->eof ) {    #  handle files with headers only
-                my $line2 = <$fh>;
-                @line2_cols = $gui->get_project->csv2list(
-                    string     => $line2,
-                    csv_object => $csv_obj,
-                );
-            }
-
-            close $fh;
         }
         else {                    #  we have a spreadsheet
             #  this is almost the same as in BaseData::Import
@@ -2330,6 +2291,62 @@ sub get_feature_data_col_names_for_dialog {
     push @field_names, map {$_->{Name}} @{$schema->{Fields}};
 
     return wantarray ? @field_names : \@field_names;
+}
+
+sub get_txt_cols_and_header {
+    my %args = @_;
+
+    my $gui   = $args{gui};
+    my $fname = $args{filename};
+
+    my (@line2_cols, @header);
+
+    my $fh = $gui->get_project->get_file_handle (
+        file_name => Glib::filename_display_name ($fname),
+        use_bom   => 1,
+    );
+
+    my $csv_obj = $gui->get_project->get_csv_object_using_guesswork(
+        fname => $fname,
+    );
+
+    #  Sometimes we have \r as a separator which messes
+    #  up the csv2list calls.  We should really just use
+    #  csv->get_line directly, but csv2list has other
+    #  error handling code
+    local $/ = $csv_obj->eol;
+
+    my $line = <$fh>;
+    @header = $gui->get_project->csv2list(
+        string     => $line,
+        csv_object => $csv_obj,
+    );
+
+    #  R data frames are saved missing the first field in the header
+    my $is_r_data_frame = check_if_r_data_frame(
+        file       => $fname,
+        csv_object => $csv_obj,
+    );
+
+    #  add a field to the header if needed
+    if ($is_r_data_frame) {
+        unshift @header, ':R_data_frame_col_0:';
+    }
+
+    # check data, if additional lines in data, append in column list.
+    if ( !$fh->eof ) {    #  handle files with headers only
+        my $line2 = <$fh>;
+        @line2_cols = $gui->get_project->csv2list(
+            string     => $line2,
+            csv_object => $csv_obj,
+        );
+    }
+
+    close $fh;
+
+    my @res = (\@line2_cols, \@header);
+
+    return wantarray ? @res : \@res;
 }
 
 1;

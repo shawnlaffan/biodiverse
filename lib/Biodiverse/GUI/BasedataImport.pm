@@ -254,55 +254,17 @@ sub run {
     my @cell_origins;
     if ( !!$read_format_is_raster ) {
 
-        # set some default values (a bit of a hack)
+        #  update here, not inside the sub
         @cell_sizes   = $basedata_ref->get_cell_sizes;
         @cell_origins = $basedata_ref->get_cell_origins;
 
-        my %defaults = (
-            raster_origin_e   => $cell_origins[0],
-            raster_origin_n   => $cell_origins[1],
-            raster_cellsize_e => $cell_sizes[0],
-            raster_cellsize_n => $cell_sizes[1],
+        set_raster_table_params(
+            params       => $table_params,
+            filenames    => \@filenames,
+            cell_sizes   => \@cell_sizes,
+            cell_origins => \@cell_origins,
         );
 
-        foreach my $param (grep {exists $defaults{$_->get_name}} @$table_params) {
-            my $param_name  = $param->get_name;
-            my $default_val = $defaults{$param_name};
-            $param->set_default ($default_val);
-        }
-
-        my ($min_res_e, $min_res_n);
-        foreach my $fname (@filenames) {
-            my $r = Geo::GDAL::FFI::Open( path($fname)->stringify() );
-            my @tf = $r->GetGeoTransform();
-            my ( $tf_x0, $tf_xx, $tf_xy, $tf_y0, $tf_yx, $tf_yy ) = @tf;
-            if ($tf_xy || $tf_yx) {
-                #  skewed data - let the user work it out
-                ($min_res_e, $min_res_n) = (undef, undef);
-                last
-            }
-            $tf_xx = abs($tf_xx);
-            $tf_yy = abs($tf_yy);  #  these are often negative as they start from the top
-            $min_res_e = List::Util::min ($tf_xx, $min_res_e // $tf_xx);
-            $min_res_n = List::Util::min ($tf_yy, $min_res_n // $tf_yy);
-        }
-
-        my $tt_template =<<~"EOT"
-            The minimum cellsize is %MIN_RES% to be consistent with the input data.
-            If you want a smaller size then the input rasters can be resampled using
-            a GIS or other geospatial tools.
-            EOT
-        ;
-
-        use experimental qw/for_list/;
-        for my ($name, $val) (raster_cellsize_e => $min_res_e, raster_cellsize_n => $min_res_n) {
-            next if !$val;
-            my $p = List::Util::first {$_->get_name eq $name} @$table_params;
-            $p->set_min($val);
-            my $tt = $tt_template =~ s/%MIN_RES%/$val/r;
-            my $t = $p->get_tooltip // '';
-            $p->set_tooltip("$t\n$tt");
-        }
     }
 
     # Build widgets for parameters
@@ -2304,6 +2266,63 @@ sub get_axis_precision_spinner {
     bless $gp_axis_precision_spinner, $parameter_metadata_class;
 
     return $gp_axis_precision_spinner;
+}
+
+sub set_raster_table_params {
+    my %args = @_;
+
+    my $table_params  = $args{params};
+    my \@filenames    = $args{filenames};
+    my \@cell_sizes   = $args{cell_sizes};
+    my \@cell_origins = $args{cell_origins};
+
+    my %defaults = (
+        raster_origin_e   => $cell_origins[0],
+        raster_origin_n   => $cell_origins[1],
+        raster_cellsize_e => $cell_sizes[0],
+        raster_cellsize_n => $cell_sizes[1],
+    );
+
+    foreach my $param (grep {exists $defaults{$_->get_name}} @$table_params) {
+        my $param_name  = $param->get_name;
+        my $default_val = $defaults{$param_name};
+        $param->set_default ($default_val);
+    }
+
+    my ($min_res_e, $min_res_n);
+    foreach my $fname (@filenames) {
+        my $r = Geo::GDAL::FFI::Open( path($fname)->stringify() );
+        my @tf = $r->GetGeoTransform();
+        my ( $tf_x0, $tf_xx, $tf_xy, $tf_y0, $tf_yx, $tf_yy ) = @tf;
+        if ($tf_xy || $tf_yx) {
+            #  skewed data - let the user work it out
+            ($min_res_e, $min_res_n) = (undef, undef);
+            last
+        }
+        $tf_xx = abs($tf_xx);
+        $tf_yy = abs($tf_yy);  #  these are often negative as they start from the top
+        $min_res_e = List::Util::min ($tf_xx, $min_res_e // $tf_xx);
+        $min_res_n = List::Util::min ($tf_yy, $min_res_n // $tf_yy);
+    }
+
+    my $tt_template =<<~"EOT"
+        The minimum cellsize is %MIN_RES% to be consistent with the input data.
+        If you want a smaller size then the input rasters can be resampled using
+        a GIS or other geospatial tools.
+        EOT
+    ;
+
+    use experimental qw/for_list/;
+    for my ($name, $val) (raster_cellsize_e => $min_res_e, raster_cellsize_n => $min_res_n) {
+        next if !$val;
+        my $p = List::Util::first {$_->get_name eq $name} @$table_params;
+        $p->set_min($val);
+        my $tt = $tt_template =~ s/%MIN_RES%/$val/r;
+        my $t = $p->get_tooltip // '';
+        $p->set_tooltip("$t\n$tt");
+    }
+
+    return;
 }
 
 1;

@@ -605,38 +605,10 @@ sub run {
     }
 
     if ($success) {
-        #  warn about empty basedata
-        if (   $use_new
-            && !$one_basedata_per_file
-            && !$basedata_ref->get_label_count
-            && !$basedata_ref->get_group_count )
-        {
-            #  we are empty!
-            my $message
-              = "No valid records were imported into this basedata.\n"
-              . 'do you want to add it to the project anyway?';
-            return
-              if Biodiverse::GUI::YesNoCancel->run( { header => $message } ) ne 'yes';
-        }
-
-        #  warn about possible lat/long basedata with large cell sizes
-        if (   $use_new
-            && !$one_basedata_per_file
-            && $basedata_ref->get_group_count <= 4 )
-        {
-            my $header
-              = "Basedata has four or fewer groups.  Is your cellsize correct?\n";
-            my $message
-              = "If you have geographic coordinates (latitudes and longitudes) "
-              . "then the default cellsize of $default_cell_size will be far too large.\n"
-              . qq{See https://github.com/shawnlaffan/biodiverse/wiki/FAQ#i-imported-my-data-and-it-only-has-one-cell\n}
-              . "Do you want to add it to the project anyway?";
-            my $resp =
-              Biodiverse::GUI::YesNoCancel->run( {
-                header => $header,
-                text   => $message,
-                hide_cancel => 1,
-            } );
+        if ( $use_new && !$one_basedata_per_file ) {
+            my $resp = warn_of_suspect_basedata(
+                basedata_ref => $basedata_ref,
+            );
             return if $resp ne 'yes';
         }
 
@@ -2393,5 +2365,38 @@ sub check_feature_data_validity {
 
 }
 
+sub warn_of_suspect_basedata {
+    my %args = @_;
+    my $basedata_ref = $args{basedata_ref};
+
+    #  warn about empty basedata
+    my $resp = '';
+
+    if (   !$basedata_ref->get_label_count
+        && !$basedata_ref->get_group_count ) {
+        #  we are empty!
+        my $message
+            = "No valid records were imported into this basedata.\n"
+            . 'do you want to add it to the project anyway?';
+        $resp = Biodiverse::GUI::YesNoCancel->run( { header => $message } );
+    }
+    elsif (   $basedata_ref->get_group_count <= 4 ) {
+        #  warn about possible lat/long basedata with large cell sizes
+        my $header = "Basedata has four or fewer groups.  Is your cellsize correct?\n";
+        my $message
+            = "If you have geographic coordinates (latitudes and longitudes) "
+            . "then the default cellsize of $default_cell_size will be far too large.\n"
+            . qq{See https://github.com/shawnlaffan/biodiverse/wiki/FAQ#i-imported-my-data-and-it-only-has-one-cell\n}
+            . "Do you want to add it to the project anyway?";
+        $resp =
+            Biodiverse::GUI::YesNoCancel->run( {
+                header => $header,
+                text   => $message,
+                hide_cancel => 1,
+            } );
+    }
+
+    return $resp;
+}
 
 1;

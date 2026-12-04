@@ -317,15 +317,50 @@ sub run {
         @cell_sizes   = $basedata_ref->get_cell_sizes;
         @cell_origins = $basedata_ref->get_cell_origins;
 
-        foreach my $thisp (@$table_params) {
-            $thisp->set_default( $cell_origins[0] )
-              if ( $thisp->get_name eq 'raster_origin_e' );
-            $thisp->set_default( $cell_origins[1] )
-              if ( $thisp->get_name eq 'raster_origin_n' );
-            $thisp->set_default( $cell_sizes[0] )
-              if ( $thisp->get_name eq 'raster_cellsize_e' );
-            $thisp->set_default( $cell_sizes[1] )
-              if ( $thisp->get_name eq 'raster_cellsize_n' );
+        my %defaults = (
+            raster_origin_e   => $cell_origins[0],
+            raster_origin_n   => $cell_origins[1],
+            raster_cellsize_e => $cell_sizes[0],
+            raster_cellsize_n => $cell_sizes[1],
+        );
+
+        foreach my $param (grep {exists $defaults{$_->get_name}} @$table_params) {
+            my $param_name  = $param->get_name;
+            my $default_val = $defaults{$param_name};
+            $param->set_default ($default_val);
+        }
+
+        my ($min_res_e, $min_res_n);
+        foreach my $fname (@filenames) {
+            my $r = Geo::GDAL::FFI::Open( path($fname)->stringify() );
+            my @tf = $r->GetGeoTransform();
+            my ( $tf_x0, $tf_xx, $tf_xy, $tf_y0, $tf_yx, $tf_yy ) = @tf;
+            if ($tf_xy || $tf_yx) {
+                #  skewed data - let the user work it out
+                ($min_res_e, $min_res_n) = (undef, undef);
+                last
+            }
+            $tf_xx = abs($tf_xx);
+            $tf_yy = abs($tf_yy);  #  these are often negative as they start from the top
+            $min_res_e = List::Util::min ($tf_xx, $min_res_e // $tf_xx);
+            $min_res_n = List::Util::min ($tf_yy, $min_res_n // $tf_yy);
+        }
+
+        my $tt_template =<<~"EOT"
+            The minimum cellsize is %MIN_RES% to be consistent with the input data.
+            If you want a smaller size then the input rasters can be resampled using
+            a GIS or other geospatial tools.
+            EOT
+        ;
+
+        use experimental qw/for_list/;
+        for my ($name, $val) (raster_cellsize_e => $min_res_e, raster_cellsize_n => $min_res_n) {
+            next if !$val;
+            my $p = List::Util::first {$_->get_name eq $name} @$table_params;
+            $p->set_min($val);
+            my $tt = $tt_template =~ s/%MIN_RES%/$val/r;
+            my $t = $p->get_tooltip // '';
+            $p->set_tooltip("$t\n$tt");
         }
     }
 
@@ -1014,7 +1049,7 @@ sub cleanup_new_basedatas {
 
         # check if newly created
         next if !$bdata_is_new->{$file};
-        $gui->get_project->delete_base_data( $brefs->{$file} );
+        $gui->get_project->delete_base_data( $brefs->{$file}, 'no warn' );
     }
     return;
 }

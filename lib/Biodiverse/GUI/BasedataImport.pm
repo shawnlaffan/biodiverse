@@ -346,17 +346,9 @@ sub run {
 
         # Check for empty fields in header.
         # CSV files from excel can have dangling headers
-        #  should use a map for this?
-        my $col_num = 0;
-        while ( $col_num <= $#header ) {
-            if ( !defined $header[$col_num] || !length $header[$col_num] ) {
-                $header[$col_num] = "col_$col_num";
-            }
-            $col_num++;
-        }
-        while ( $col_num <= $#line2_cols ) {
-            $header[$col_num] = "col_$col_num";
-            $col_num++;
+        foreach my $idx (0 .. $#line2_cols) {
+            $header[$idx] = "col_$idx"
+                if !length $header[$idx];
         }
 
         $use_matrix           = $import_params{data_in_matrix_form};
@@ -364,17 +356,11 @@ sub run {
         $col_options          = undef;
 
         if ($use_matrix) {
-            $col_options = [
-                qw /
-                  Ignore
-                  Group
-                  Text_group
-                  Label_start_col
-                  Label_end_col
-                  Include_columns
-                  Exclude_columns
-                  /
-            ];
+            $col_options = [qw /
+                  Ignore  Group   Text_group
+                  Label_start_col Label_end_col
+                  Include_columns Exclude_columns
+            /];
         }
     }
 

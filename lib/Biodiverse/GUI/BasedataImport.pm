@@ -286,8 +286,7 @@ sub run {
           if $use_new || $one_basedata_per_file;
         return;
     }
-    my $import_params = $parameters_table->extract($extractors);
-    %import_params = @$import_params;
+    %import_params = $parameters_table->extract($extractors);
 
 # next stage, if we are reading as raster, just call import function here and exit.
 # for shapefile and text, find columns and ask how to interpret
@@ -303,12 +302,9 @@ sub run {
     if ( !!$read_format_is_raster ) {
 
         # just set cell sizes etc values from dialog
-        @cell_origins =
-          ( $import_params{raster_origin_e}, $import_params{raster_origin_n} );
-        @cell_sizes = (
-            $import_params{raster_cellsize_e},
-            $import_params{raster_cellsize_n}
-        );
+        @cell_origins = @import_params{qw/raster_origin_e raster_origin_n/};
+        @cell_sizes   = @import_params{qw/raster_cellsize_e raster_cellsize_n/};
+
     }
     elsif ( !!$read_format_is_shp  ) {
         

@@ -484,9 +484,6 @@ sub run {
             $success &&= eval {
                 $multiple_brefs{$bdata}->import_data_raster(
                     %import_params,
-
-                    #%rest_of_options,
-                    #%gp_lb_cols,
                     labels_as_bands => $labels_as_bands,
                     input_files     => $multiple_file_lists{$bdata}
                 );

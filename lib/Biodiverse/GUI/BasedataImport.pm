@@ -60,16 +60,6 @@ my $lat_lon_widget_tooltip_text = <<~'END_LL_TOOLTIP_TEXT'
     END_LL_TOOLTIP_TEXT
 ;
 
-my $max_row_spinner_tooltip_text = <<~'END_MAX_ROW_TOOLTIP_TEXT'
-    Too many columns will slow down the GUI.
-    Set this to a small number to make it
-    manageable when the input file has a large
-    number of columns and the options can be set
-    using the first few columns,
-    e.g. a large matrix format file
-    END_MAX_ROW_TOOLTIP_TEXT
-;
-
 ##################################################
 # High-level procedure
 ##################################################
@@ -108,39 +98,12 @@ sub run {
 
     # Get selected filenames
     \my @filenames = $dlgxml->get_object($filechooser_input)->get_filenames();
+    if (!!$read_format_is_shp) {
+        @filenames = process_feature_data_filenames (filenames => \@filenames);
+    }
+
     my @def_cellsizes = ( $default_cell_size, $default_cell_size );
 
-    if (!!$read_format_is_shp) {
-
-        my %feature_db_layers;
-
-        #  Fix any gdb selections.
-        #  We cannot specify the layer name from the gdbtable.
-        #  Users might select multiple such files, in which case we uniqify to the db name.
-        @filenames = List::Util::uniq +map {$_ =~ /\.gdbtable$/ ? path($_)->parent : $_} @filenames;
-
-        #  get the layers for the feature databases
-        #  ideally we would develop a treeview widget to select them all at once...
-        my @f2;
-        foreach my $fname (@filenames) {
-            my $db = eval {
-                Geo::GDAL::FFI::Open($fname);
-            };
-            croak "$@\n" if $@;
-            $feature_db_layers{$fname} = undef;
-            my @db_layers;
-            if ($db->GetLayerCount > 1) {
-                @db_layers = get_gdal_layer_selection($db);
-                croak 'No layers selected' if !@db_layers;
-                push @f2, map {"${fname}:$_"} @db_layers;
-            }
-            else {
-                push @f2, $fname;
-            }
-        }
-
-        @filenames = @f2;
-    }
 
     $use_new = $dlgxml->get_object($chk_new)->get_active();
 
@@ -274,31 +237,9 @@ sub run {
         } @$p;
         $args{parameters} = \@p2;
     }
-    my $max_col_spinner = {
-        name    => 'max_opt_cols',
-        type    => 'integer',
-        default => 150,
-        label_text =>
-'Maximum number of header columns to show options for (includes remap dialogues)',
-        tooltip => $max_row_spinner_tooltip_text,
-    };
-    push @{ $args{parameters} }, $max_col_spinner;
 
-    my $gp_axis_dp = $ENV{BD_IMPORT_DP} || 7;
-    if ( !looks_like_number $gp_axis_dp) {
-        $gp_axis_dp = 7;
-    }
-    my $gp_axis_precision_spinner = {
-        name       => 'gp_axis_precision',
-        type       => 'integer',
-        default    => $gp_axis_dp,
-        min        => 1,
-        max        => 15,
-        label_text => 'Number of decimal places used in cell sizes',
-        tooltip =>
-'Number of decimal places in cell size specifiers (sizes and offsets)',
-    };
-    push @{ $args{parameters} }, $gp_axis_precision_spinner;
+    push @{ $args{parameters} }, get_max_col_spinner();
+    push @{ $args{parameters} }, get_axis_precision_spinner();
 
     #  should not need to do this
     for ( @{ $args{parameters} } ) {
@@ -313,55 +254,17 @@ sub run {
     my @cell_origins;
     if ( !!$read_format_is_raster ) {
 
-        # set some default values (a bit of a hack)
+        #  update here, not inside the sub
         @cell_sizes   = $basedata_ref->get_cell_sizes;
         @cell_origins = $basedata_ref->get_cell_origins;
 
-        my %defaults = (
-            raster_origin_e   => $cell_origins[0],
-            raster_origin_n   => $cell_origins[1],
-            raster_cellsize_e => $cell_sizes[0],
-            raster_cellsize_n => $cell_sizes[1],
+        set_raster_table_params(
+            params       => $table_params,
+            filenames    => \@filenames,
+            cell_sizes   => \@cell_sizes,
+            cell_origins => \@cell_origins,
         );
 
-        foreach my $param (grep {exists $defaults{$_->get_name}} @$table_params) {
-            my $param_name  = $param->get_name;
-            my $default_val = $defaults{$param_name};
-            $param->set_default ($default_val);
-        }
-
-        my ($min_res_e, $min_res_n);
-        foreach my $fname (@filenames) {
-            my $r = Geo::GDAL::FFI::Open( path($fname)->stringify() );
-            my @tf = $r->GetGeoTransform();
-            my ( $tf_x0, $tf_xx, $tf_xy, $tf_y0, $tf_yx, $tf_yy ) = @tf;
-            if ($tf_xy || $tf_yx) {
-                #  skewed data - let the user work it out
-                ($min_res_e, $min_res_n) = (undef, undef);
-                last
-            }
-            $tf_xx = abs($tf_xx);
-            $tf_yy = abs($tf_yy);  #  these are often negative as they start from the top
-            $min_res_e = List::Util::min ($tf_xx, $min_res_e // $tf_xx);
-            $min_res_n = List::Util::min ($tf_yy, $min_res_n // $tf_yy);
-        }
-
-        my $tt_template =<<~"EOT"
-            The minimum cellsize is %MIN_RES% to be consistent with the input data.
-            If you want a smaller size then the input rasters can be resampled using
-            a GIS or other geospatial tools.
-            EOT
-        ;
-
-        use experimental qw/for_list/;
-        for my ($name, $val) (raster_cellsize_e => $min_res_e, raster_cellsize_n => $min_res_n) {
-            next if !$val;
-            my $p = List::Util::first {$_->get_name eq $name} @$table_params;
-            $p->set_min($val);
-            my $tt = $tt_template =~ s/%MIN_RES%/$val/r;
-            my $t = $p->get_tooltip // '';
-            $p->set_tooltip("$t\n$tt");
-        }
     }
 
     # Build widgets for parameters
@@ -383,8 +286,7 @@ sub run {
           if $use_new || $one_basedata_per_file;
         return;
     }
-    my $import_params = $parameters_table->extract($extractors);
-    %import_params = @$import_params;
+    %import_params = $parameters_table->extract($extractors);
 
 # next stage, if we are reading as raster, just call import function here and exit.
 # for shapefile and text, find columns and ask how to interpret
@@ -400,47 +302,16 @@ sub run {
     if ( !!$read_format_is_raster ) {
 
         # just set cell sizes etc values from dialog
-        @cell_origins =
-          ( $import_params{raster_origin_e}, $import_params{raster_origin_n} );
-        @cell_sizes = (
-            $import_params{raster_cellsize_e},
-            $import_params{raster_cellsize_n}
-        );
+        @cell_origins = @import_params{qw/raster_origin_e raster_origin_n/};
+        @cell_sizes   = @import_params{qw/raster_cellsize_e raster_cellsize_n/};
+
     }
     elsif ( !!$read_format_is_shp  ) {
-        
-        # find available columns from first file, assume all the same
-        croak 'no files given' if !scalar @filenames;
 
-        my $fnamebase  = $filenames[0];
-        my $layer = Biodiverse::Common::IO->get_gdal_feature_class_layer_from_path(path => $fnamebase);
-        my $schema     = $layer->GetDefn->GetSchema;
-        my $shape_type = $schema->{GeometryFields}[0]{Type};
+        $col_names_for_dialog = get_feature_data_col_names_for_dialog(
+            filenames => \@filenames,
+        );
 
-        #  this is all of the common types, but not all those supported by GDAL
-        croak '[BASEDATA] Import of point, polygon and polyline shapefiles only is supported.  '
-          . "$fnamebase is type $shape_type\n"
-          if not $shape_type =~ /Point|Polygon|Line/i;
-
-        my @field_names = qw {:shape_x :shape_y};    # we always have x,y data
-        if ( $shape_type =~ /25D|Z/ ) {
-            push( @field_names, ':shape_z' );
-        }
-        if ( $shape_type =~ /M/ ) {
-            push( @field_names, ':shape_m' );
-        }
-        if ($shape_type =~ /PolyLine/i) {
-            push( @field_names, ':shape_length' );
-        }
-        if ($shape_type =~ /Polygon/i) {
-            push( @field_names, ':shape_area' );
-        }
-
-        #  Add the remaining columns from the dbf,
-        #  these will then be fed into make_columns_dialog
-        push @field_names, map {$_->{Name}} @{$schema->{Fields}};
-
-        $col_names_for_dialog = \@field_names;
     }
     elsif ( $read_format_is_text || $read_format_is_spreadsheet ) {
 
@@ -452,104 +323,21 @@ sub run {
         my ( @line2_cols, @header );
 
         if ( !!$read_format_is_text ) {
-
-            my $fh = $gui->get_project->get_file_handle (
-               file_name => $filename_utf8,
-               use_bom   => 1,
+            (\@line2_cols, \@header) = get_txt_cols_and_header (
+                filename => $filenames[0],
+                gui      => $gui,
             );
-
-            my $csv_obj = $gui->get_project->get_csv_object_using_guesswork(
-                fname => $filename_utf8,
-            );
-
-            #  Sometimes we have \r as a separator which messes
-            #  up the csv2list calls.  We should really just use
-            #  csv->get_line directly, but csv2list has other
-            #  error handling code
-            local $/ = $csv_obj->eol;
-
-            my $line = <$fh>;
-            @header = $gui->get_project->csv2list(
-                string     => $line,
-                csv_object => $csv_obj,
-            );
-
-            #  R data frames are saved missing the first field in the header
-            my $is_r_data_frame = check_if_r_data_frame(
-                file       => $filenames[0],
-                csv_object => $csv_obj,
-            );
-
-            #  add a field to the header if needed
-            if ($is_r_data_frame) {
-                unshift @header, ':R_data_frame_col_0:';
-            }
-
-            # check data, if additional lines in data, append in column list.
-            if ( !$fh->eof ) {    #  handle files with headers only
-                my $line2 = <$fh>;
-                @line2_cols = $gui->get_project->csv2list(
-                    string     => $line2,
-                    csv_object => $csv_obj,
-                );
-            }
-
-            close $fh;
         }
         else {                    #  we have a spreadsheet
-            #  this is almost the same as in BaseData::Import
-
-            my $book
-              = Biodiverse::Common::IO->get_book_struct_from_spreadsheet_file (
-                file_name => $filename_utf8,  
+            my $book;
+            my @res = get_spreadsheet_cols_and_header (
+                filename => $filenames[0],
+                gui      => $gui,
             );
 
-            #  need to sort the sheets by file order
-            my $sheets = $book->[0]{sheet};
-            my @sheet_names =
-              sort { $sheets->{$a} <=> $sheets->{$b} } keys %$sheets;
+            return if !@res;  #  user bailed
 
-
-            my $param = bless {
-                type    => 'choice',
-                choices => \@sheet_names,
-                default => 0,
-                name    => 'sheet_id',
-            }, $parameter_metadata_class;
-
-            #  get the sheet ID - need to refactor this code
-            my $s_dlgxml = Gtk3::Builder->new();
-            $s_dlgxml->add_from_file(
-                $gui->get_gtk_ui_file('dlgImportParameters.ui') );
-            $dlg = $s_dlgxml->get_object('dlgImportParameters');
-            my $spreadsheet_params_table = $s_dlgxml->get_object('tableImportParameters');
-
-     # (passing $dlgxml because generateFile uses existing widget on the dialog)
-            my $ss_parameters_table = Biodiverse::GUI::ParametersTable->new;
-            my $ss_extractors = $ss_parameters_table->fill(
-                [$param],
-                $spreadsheet_params_table,
-                $s_dlgxml
-            );
-
-            $dlg->show_all;
-            $gui->move_dlg_to_same_monitor_as_other($dlg);
-            $response = $dlg->run;
-
-            #  harvest before dlg destruction
-            my $chosen_params = $ss_parameters_table->extract($ss_extractors);
-
-            $dlg->destroy;
-
-            return if $response ne 'ok';
-
-            my %chosen_params = @$chosen_params;
-            $spreadsheet_sheet_id = $sheets->{ $chosen_params{'sheet_id'} };
-
-            my @rows = Spreadsheet::Read::rows( $book->[$spreadsheet_sheet_id] );
-
-            @header     = @{ $rows[0] };
-            @line2_cols = @{ $rows[1] };
+            (\@line2_cols, \@header, $book, $spreadsheet_sheet_id) = @res;
 
             #  avoid the need to re-read the file,
             #  as import_data_spreadsheet can handle books as file args
@@ -558,17 +346,9 @@ sub run {
 
         # Check for empty fields in header.
         # CSV files from excel can have dangling headers
-        #  should use a map for this?
-        my $col_num = 0;
-        while ( $col_num <= $#header ) {
-            if ( !defined $header[$col_num] || !length $header[$col_num] ) {
-                $header[$col_num] = "col_$col_num";
-            }
-            $col_num++;
-        }
-        while ( $col_num <= $#line2_cols ) {
-            $header[$col_num] = "col_$col_num";
-            $col_num++;
+        foreach my $idx (0 .. $#line2_cols) {
+            $header[$idx] = "col_$idx"
+                if !length $header[$idx];
         }
 
         $use_matrix           = $import_params{data_in_matrix_form};
@@ -576,17 +356,11 @@ sub run {
         $col_options          = undef;
 
         if ($use_matrix) {
-            $col_options = [
-                qw /
-                  Ignore
-                  Group
-                  Text_group
-                  Label_start_col
-                  Label_end_col
-                  Include_columns
-                  Exclude_columns
-                  /
-            ];
+            $col_options = [qw /
+                  Ignore  Group   Text_group
+                  Label_start_col Label_end_col
+                  Include_columns Exclude_columns
+            /];
         }
     }
 
@@ -596,79 +370,19 @@ sub run {
     my $column_settings;
     if ( !!$read_format_uses_columns ) {
 
-        my @file_names_tmp = @filenames[0 .. min (4, $#filenames)];
-        if ( scalar @filenames > 5 ) {
-            push @file_names_tmp,
-                '(Showing first 5 of ' . (scalar @filenames) . ')';
-        }
-        my $file_list_as_text = join( "\n", @file_names_tmp );
-        $file_list_label->set_text ($file_list_as_text);
-
-        my $row_widgets;
-        ( $dlg, $row_widgets ) = make_columns_dialog(
-            header            => $col_names_for_dialog,
-            wnd_main          => $gui->get_main_window,
-            row_options       => $col_options,
-            file_list_text    => $file_list_as_text,
-            max_opt_rows      => $import_params{max_opt_cols},
-            gp_axis_precision => $import_params{gp_axis_precision},
-            file_layer_label  => $read_format_is_shp ? 'Files and layers' : undef,
+        $column_settings = get_columnar_import_settings(
+            gui             => $gui,
+            filenames       => \@filenames,
+            file_list_label => $file_list_label,
+            import_params   => \%import_params,
+            col_options     => $col_options,
+            col_names_for_dialog => $col_names_for_dialog,
+            read_format_is_shp   =>  $read_format_is_shp,
         );
-        $gui->move_dlg_to_same_monitor_as_other($dlg);
-
-      GET_COLUMN_TYPES:
-        while (1) {  # Keep showing dialog until have at least one label & group
-            $response = $dlg->run();
-
-            last GET_COLUMN_TYPES
-              if $response ne 'help' && $response ne 'ok';
-
-            if ( $response eq 'help' ) {
-
-                #  do stuff
-                #print "hjelp me!\n";
-                explain_import_col_options( $dlg, $use_matrix );
-            }
-            elsif ( $response eq 'ok' ) {
-                $column_settings =
-                  get_column_settings( $row_widgets, $col_names_for_dialog );
-                my $num_groups = scalar @{ $column_settings->{groups} };
-                my $num_labels = 0;
-                if ($use_matrix) {
-                    if ( exists $column_settings->{Label_start_col} )
-                    {    #  not always present
-                        $num_labels =
-                          scalar @{ $column_settings->{Label_start_col} };  #>=1
-                            #$num_labels = 1;  #  just binary flag it
-                    }
-                }
-                else {
-                    $num_labels = scalar @{ $column_settings->{labels} };
-                }
-
-                last GET_COLUMN_TYPES if $num_groups && $num_labels;
-
-                my $text =
-                  $use_matrix
-                  ? 'Please select at least one group and the label start column'
-                  : 'Please select at least one label and one group column';
-
-                my $msg = Gtk3::MessageDialog->new(
-                    $gui->get_main_window,
-                    'modal', 'error', 'ok',
-                    $text
-                );
-
-                $msg->run();
-                $msg->destroy();
-                $column_settings = undef;
-            }
-        }
-        $dlg->destroy();
 
         if ( not $column_settings ) {    #  clean up and drop out
             cleanup_new_basedatas( \%multiple_brefs, \%multiple_is_new, $gui )
-              if ( $use_new || $one_basedata_per_file );
+              if $use_new || $one_basedata_per_file;
             return;
         }
     }
@@ -770,9 +484,6 @@ sub run {
             $success &&= eval {
                 $multiple_brefs{$bdata}->import_data_raster(
                     %import_params,
-
-                    #%rest_of_options,
-                    #%gp_lb_cols,
                     labels_as_bands => $labels_as_bands,
                     input_files     => $multiple_file_lists{$bdata}
                 );
@@ -826,27 +537,11 @@ sub run {
         }
 
         if (!!$read_format_is_shp) {
-            FILE:
-              foreach my $filelist ( values %multiple_file_lists ) {
-                foreach my $file (@$filelist) {
-                    #  not sure we want to go through the lot - what if we have 1000 point files?
-                    my ($ds_name, $layer_name)
-                        = Biodiverse::Common::IO->_parse_gdal_dataset_layer_string_aa($file);
-                    my $ds  = eval {
-                        Geo::GDAL::FFI::Open($ds_name);
-                    };
-                    croak $@ if $@;
-                    my $schema     = $ds->GetLayer->GetDefn->GetSchema;
-                    my $shape_type = $schema->{GeometryFields}[0]{Type};
-
-                    next if $shape_type =~ /point/i;
-
-                    my $count_shapexy = grep {$_ =~ /\:shape_[xy]/} @group_col_names;
-                    croak "polygon and polyline imports must have :shape_x and :shape_y columns specified\n"
-                      if $count_shapexy != 2;
-                    last FILE;  #  all is ok if the first case passes
-                }
-            }
+            #  croaks if not valid
+            check_feature_data_validity (
+                file_lists      => \%multiple_file_lists,
+                group_col_names => \@group_col_names,
+            );
         }
         elsif (!!$read_format_is_spreadsheet) {
             #  repetition is perhaps overkill but 
@@ -910,38 +605,10 @@ sub run {
     }
 
     if ($success) {
-        #  warn about empty basedata
-        if (   $use_new
-            && !$one_basedata_per_file
-            && !$basedata_ref->get_label_count
-            && !$basedata_ref->get_group_count )
-        {
-            #  we are empty!
-            my $message
-              = "No valid records were imported into this basedata.\n"
-              . 'do you want to add it to the project anyway?';
-            return
-              if Biodiverse::GUI::YesNoCancel->run( { header => $message } ) ne 'yes';
-        }
-
-        #  warn about possible lat/long basedata with large cell sizes
-        if (   $use_new
-            && !$one_basedata_per_file
-            && $basedata_ref->get_group_count <= 4 )
-        {
-            my $header
-              = "Basedata has four or fewer groups.  Is your cellsize correct?\n";
-            my $message
-              = "If you have geographic coordinates (latitudes and longitudes) "
-              . "then the default cellsize of $default_cell_size will be far too large.\n"
-              . qq{See https://github.com/shawnlaffan/biodiverse/wiki/FAQ#i-imported-my-data-and-it-only-has-one-cell\n}
-              . "Do you want to add it to the project anyway?";
-            my $resp =
-              Biodiverse::GUI::YesNoCancel->run( {
-                header => $header,
-                text   => $message,
-                hide_cancel => 1,
-            } );
+        if ( $use_new && !$one_basedata_per_file ) {
+            my $resp = warn_of_suspect_basedata(
+                basedata_ref => $basedata_ref,
+            );
             return if $resp ne 'yes';
         }
 
@@ -2285,6 +1952,451 @@ sub add_remap_row {
     $row_widgets->[$col_id] = [$combo];
 
     return;
+}
+
+sub process_feature_data_filenames {
+    my %args = @_;
+
+    my @filenames = @{$args{filenames}};
+
+    my %feature_db_layers;
+
+    #  Fix any gdb selections.
+    #  We cannot specify the layer name from the gdbtable.
+    #  Users might select multiple such files, in which case we uniqify to the db name.
+    @filenames = List::Util::uniq +map {$_ =~ /\.gdbtable$/ ? path($_)->parent : $_} @filenames;
+
+    #  get the layers for the feature databases
+    #  ideally we would develop a treeview widget to select them all at once...
+    my @f2;
+    foreach my $fname (@filenames) {
+        my $db = eval {
+            Geo::GDAL::FFI::Open($fname);
+        };
+        croak "$@\n" if $@;
+        $feature_db_layers{$fname} = undef;
+        my @db_layers;
+        if ($db->GetLayerCount > 1) {
+            @db_layers = get_gdal_layer_selection($db);
+            croak 'No layers selected' if !@db_layers;
+            push @f2, map {"${fname}:$_"} @db_layers;
+        }
+        else {
+            push @f2, $fname;
+        }
+    }
+
+    return wantarray ? @f2 : \@f2;
+}
+
+sub get_max_col_spinner {
+    state $max_row_spinner_tooltip_text = <<~'END_MAX_ROW_TOOLTIP_TEXT'
+        Too many columns will slow down the GUI.
+        Set this to a small number to make it
+        manageable when the input file has a large
+        number of columns and the options can be set
+        using the first few columns,
+        e.g. a large matrix format file
+        END_MAX_ROW_TOOLTIP_TEXT
+    ;
+    my $max_col_spinner = {
+        name    => 'max_opt_cols',
+        type    => 'integer',
+        default => 150,
+        label_text =>
+            'Maximum number of header columns to show options for (includes remap dialogues)',
+        tooltip => $max_row_spinner_tooltip_text,
+    };
+    bless $max_col_spinner, $parameter_metadata_class;
+
+    return $max_col_spinner;
+}
+
+sub get_axis_precision_spinner {
+    my $gp_axis_dp = $ENV{BD_IMPORT_DP} || 7;
+    if ( !looks_like_number $gp_axis_dp) {
+        $gp_axis_dp = 7;
+    }
+    my $gp_axis_precision_spinner = {
+        name       => 'gp_axis_precision',
+        type       => 'integer',
+        default    => $gp_axis_dp,
+        min        => 1,
+        max        => 15,
+        label_text => 'Number of decimal places used in cell sizes',
+        tooltip =>
+            'Number of decimal places in cell size specifiers (sizes and offsets)',
+    };
+    bless $gp_axis_precision_spinner, $parameter_metadata_class;
+
+    return $gp_axis_precision_spinner;
+}
+
+sub set_raster_table_params {
+    my %args = @_;
+
+    my $table_params  = $args{params};
+    my \@filenames    = $args{filenames};
+    my \@cell_sizes   = $args{cell_sizes};
+    my \@cell_origins = $args{cell_origins};
+
+    my %defaults = (
+        raster_origin_e   => $cell_origins[0],
+        raster_origin_n   => $cell_origins[1],
+        raster_cellsize_e => $cell_sizes[0],
+        raster_cellsize_n => $cell_sizes[1],
+    );
+
+    foreach my $param (grep {exists $defaults{$_->get_name}} @$table_params) {
+        my $param_name  = $param->get_name;
+        my $default_val = $defaults{$param_name};
+        $param->set_default ($default_val);
+    }
+
+    my ($min_res_e, $min_res_n);
+    foreach my $fname (@filenames) {
+        my $r = Geo::GDAL::FFI::Open( path($fname)->stringify() );
+        my @tf = $r->GetGeoTransform();
+        my ( $tf_x0, $tf_xx, $tf_xy, $tf_y0, $tf_yx, $tf_yy ) = @tf;
+        if ($tf_xy || $tf_yx) {
+            #  skewed data - let the user work it out
+            ($min_res_e, $min_res_n) = (undef, undef);
+            last
+        }
+        $tf_xx = abs($tf_xx);
+        $tf_yy = abs($tf_yy);  #  these are often negative as they start from the top
+        $min_res_e = List::Util::min ($tf_xx, $min_res_e // $tf_xx);
+        $min_res_n = List::Util::min ($tf_yy, $min_res_n // $tf_yy);
+    }
+
+    my $tt_template =<<~"EOT"
+        The minimum cellsize is %MIN_RES% to be consistent with the input data.
+        If you want a smaller size then the input rasters can be resampled using
+        a GIS or other geospatial tools.
+        EOT
+    ;
+
+    use experimental qw/for_list/;
+    for my ($name, $val) (raster_cellsize_e => $min_res_e, raster_cellsize_n => $min_res_n) {
+        next if !$val;
+        my $p = List::Util::first {$_->get_name eq $name} @$table_params;
+        $p->set_min($val);
+        my $tt = $tt_template =~ s/%MIN_RES%/$val/r;
+        my $t = $p->get_tooltip // '';
+        $p->set_tooltip("$t\n$tt");
+    }
+
+    return;
+}
+
+sub get_feature_data_col_names_for_dialog {
+    my %args = @_;
+
+    my \@filenames = $args{filenames};
+
+    # find available columns from first file, assume all the same
+    croak 'no files given' if !scalar @filenames;
+
+    my $fnamebase  = $filenames[0];
+    my $layer = Biodiverse::Common::IO->get_gdal_feature_class_layer_from_path(path => $fnamebase);
+    my $schema     = $layer->GetDefn->GetSchema;
+    my $shape_type = $schema->{GeometryFields}[0]{Type};
+
+    #  this is all of the common types, but not all those supported by GDAL
+    croak '[BASEDATA] Import of point, polygon and polyline shapefiles only is supported.  '
+        . "$fnamebase is type $shape_type\n"
+        if not $shape_type =~ /Point|Polygon|Line/i;
+
+    my @field_names = qw {:shape_x :shape_y};    # we always have x,y data
+    if ( $shape_type =~ /25D|Z/ ) {
+        push( @field_names, ':shape_z' );
+    }
+    if ( $shape_type =~ /M/ ) {
+        push( @field_names, ':shape_m' );
+    }
+    if ($shape_type =~ /PolyLine/i) {
+        push( @field_names, ':shape_length' );
+    }
+    if ($shape_type =~ /Polygon/i) {
+        push( @field_names, ':shape_area' );
+    }
+
+    #  Add the remaining columns from the dbf,
+    #  these will then be fed into make_columns_dialog
+    push @field_names, map {$_->{Name}} @{$schema->{Fields}};
+
+    return wantarray ? @field_names : \@field_names;
+}
+
+sub get_txt_cols_and_header {
+    my %args = @_;
+
+    my $gui   = $args{gui};
+    my $fname = $args{filename};
+
+    my (@line2_cols, @header);
+
+    my $fh = $gui->get_project->get_file_handle (
+        file_name => Glib::filename_display_name ($fname),
+        use_bom   => 1,
+    );
+
+    my $csv_obj = $gui->get_project->get_csv_object_using_guesswork(
+        fname => $fname,
+    );
+
+    #  Sometimes we have \r as a separator which messes
+    #  up the csv2list calls.  We should really just use
+    #  csv->get_line directly, but csv2list has other
+    #  error handling code
+    local $/ = $csv_obj->eol;
+
+    my $line = <$fh>;
+    @header = $gui->get_project->csv2list(
+        string     => $line,
+        csv_object => $csv_obj,
+    );
+
+    #  R data frames are saved missing the first field in the header
+    my $is_r_data_frame = check_if_r_data_frame(
+        file       => $fname,
+        csv_object => $csv_obj,
+    );
+
+    #  add a field to the header if needed
+    if ($is_r_data_frame) {
+        unshift @header, ':R_data_frame_col_0:';
+    }
+
+    # check data, if additional lines in data, append in column list.
+    if ( !$fh->eof ) {    #  handle files with headers only
+        my $line2 = <$fh>;
+        @line2_cols = $gui->get_project->csv2list(
+            string     => $line2,
+            csv_object => $csv_obj,
+        );
+    }
+
+    close $fh;
+
+    my @res = (\@line2_cols, \@header);
+
+    return wantarray ? @res : \@res;
+}
+
+sub get_spreadsheet_cols_and_header {
+    my %args = @_;
+
+    my $gui   = $args{gui};
+    my $fname = $args{filename};
+
+    #  this is almost the same as in BaseData::Import
+
+    my $book
+        = Biodiverse::Common::IO->get_book_struct_from_spreadsheet_file (
+        file_name => Glib::filename_display_name ($fname),
+    );
+
+    #  need to sort the sheets by file order
+    my $sheets = $book->[0]{sheet};
+    my @sheet_names =
+        sort { $sheets->{$a} <=> $sheets->{$b} } keys %$sheets;
+
+
+    my $param = bless {
+        type    => 'choice',
+        choices => \@sheet_names,
+        default => 0,
+        name    => 'sheet_id',
+    }, $parameter_metadata_class;
+
+    #  get the sheet ID - need to refactor this code
+    my $s_dlgxml = Gtk3::Builder->new();
+    $s_dlgxml->add_from_file(
+        $gui->get_gtk_ui_file('dlgImportParameters.ui') );
+    my $dlg = $s_dlgxml->get_object('dlgImportParameters');
+    my $spreadsheet_params_table = $s_dlgxml->get_object('tableImportParameters');
+
+    # (passing $dlgxml because generateFile uses existing widget on the dialog)
+    my $ss_parameters_table = Biodiverse::GUI::ParametersTable->new;
+    my $ss_extractors = $ss_parameters_table->fill(
+        [$param],
+        $spreadsheet_params_table,
+        $s_dlgxml
+    );
+
+    $dlg->show_all;
+    $gui->move_dlg_to_same_monitor_as_other($dlg);
+    my $response = $dlg->run;
+
+    #  harvest before dlg destruction
+    my $chosen_params = $ss_parameters_table->extract($ss_extractors);
+
+    $dlg->destroy;
+
+    return if $response ne 'ok';
+
+    my %chosen_params = @$chosen_params;
+    my $spreadsheet_sheet_id = $sheets->{ $chosen_params{'sheet_id'} };
+
+    my @rows = Spreadsheet::Read::rows( $book->[$spreadsheet_sheet_id] );
+
+    my @header     = @{ $rows[0] };
+    my @line2_cols = @{ $rows[1] };
+
+    my @res = (\@line2_cols, \@header, $book, $spreadsheet_sheet_id);
+
+    return wantarray ? @res : \@res;
+
+}
+
+sub get_columnar_import_settings {
+    my %args = @_;
+
+    my \@filenames = $args{filenames};
+    my $gui        = $args{gui};
+    my $use_matrix = $args{use_matrix};
+    my $file_list_label = $args{file_list_label};
+    my \%import_params  = $args{import_params};
+    my $col_options     = $args{col_options};
+    my $col_names_for_dialog = $args{col_names_for_dialog};
+    my $read_format_is_shp   = $args{read_format_is_shp};
+
+    my $column_settings;
+
+    my @file_names_tmp = @filenames[0 .. min (4, $#filenames)];
+    if ( scalar @filenames > 5 ) {
+        push @file_names_tmp,
+            '(Showing first 5 of ' . (scalar @filenames) . ')';
+    }
+    my $file_list_as_text = join( "\n", @file_names_tmp );
+    $file_list_label->set_text ($file_list_as_text);
+
+    my ( $dlg, $row_widgets ) = make_columns_dialog(
+        header            => $col_names_for_dialog,
+        wnd_main          => $gui->get_main_window,
+        row_options       => $col_options,
+        file_list_text    => $file_list_as_text,
+        max_opt_rows      => $import_params{max_opt_cols},
+        gp_axis_precision => $import_params{gp_axis_precision},
+        file_layer_label  => $read_format_is_shp ? 'Files and layers' : undef,
+    );
+    $gui->move_dlg_to_same_monitor_as_other($dlg);
+
+    GET_COLUMN_TYPES:
+    while (1) {  # Keep showing dialog until have at least one label & group
+        my $response = $dlg->run();
+
+        last GET_COLUMN_TYPES
+            if $response ne 'help' && $response ne 'ok';
+
+        if ( $response eq 'help' ) {
+
+            #  do stuff
+            #print "hjelp me!\n";
+            explain_import_col_options( $dlg, $use_matrix );
+        }
+        elsif ( $response eq 'ok' ) {
+            $column_settings =
+                get_column_settings( $row_widgets, $col_names_for_dialog );
+            my $num_groups = scalar @{ $column_settings->{groups} };
+            my $num_labels = 0;
+            if ($use_matrix) {
+                if ( exists $column_settings->{Label_start_col} )
+                {    #  not always present
+                    $num_labels =
+                        scalar @{ $column_settings->{Label_start_col} };  #>=1
+                    #$num_labels = 1;  #  just binary flag it
+                }
+            }
+            else {
+                $num_labels = scalar @{ $column_settings->{labels} };
+            }
+
+            last GET_COLUMN_TYPES if $num_groups && $num_labels;
+
+            my $text =
+                $use_matrix
+                    ? 'Please select at least one group and the label start column'
+                    : 'Please select at least one label and one group column';
+
+            my $msg = Gtk3::MessageDialog->new(
+                $gui->get_main_window,
+                'modal', 'error', 'ok',
+                $text
+            );
+
+            $msg->run();
+            $msg->destroy();
+            $column_settings = undef;
+        }
+    }
+    $dlg->destroy();
+
+    return $column_settings;
+}
+
+sub check_feature_data_validity {
+    my %args = @_;
+
+    my \%multiple_file_lists = $args{file_lists};
+    my \@group_col_names     = $args{group_col_names};
+
+    foreach my $filelist ( values %multiple_file_lists ) {
+        foreach my $file (@$filelist) {
+            #  not sure we want to go through the lot - what if we have 1000 point files?
+            my ($ds_name, $layer_name)
+                = Biodiverse::Common::IO->_parse_gdal_dataset_layer_string_aa($file);
+            my $ds  = eval {
+                Geo::GDAL::FFI::Open($ds_name);
+            };
+            croak $@ if $@;
+            my $schema     = $ds->GetLayer->GetDefn->GetSchema;
+            my $shape_type = $schema->{GeometryFields}[0]{Type};
+
+            next if $shape_type =~ /point/i;
+
+            my $count_shapexy = grep {$_ =~ /\:shape_[xy]/} @group_col_names;
+            croak "polygon and polyline imports must have :shape_x and :shape_y columns specified\n"
+                if $count_shapexy != 2;
+            return;  #  all is ok if the first case passes
+        }
+    }
+
+}
+
+sub warn_of_suspect_basedata {
+    my %args = @_;
+    my $basedata_ref = $args{basedata_ref};
+
+    #  warn about empty basedata
+    my $resp = '';
+
+    if (   !$basedata_ref->get_label_count
+        && !$basedata_ref->get_group_count ) {
+        #  we are empty!
+        my $message
+            = "No valid records were imported into this basedata.\n"
+            . 'do you want to add it to the project anyway?';
+        $resp = Biodiverse::GUI::YesNoCancel->run( { header => $message } );
+    }
+    elsif (   $basedata_ref->get_group_count <= 4 ) {
+        #  warn about possible lat/long basedata with large cell sizes
+        my $header = "Basedata has four or fewer groups.  Is your cellsize correct?\n";
+        my $message
+            = "If you have geographic coordinates (latitudes and longitudes) "
+            . "then the default cellsize of $default_cell_size will be far too large.\n"
+            . qq{See https://github.com/shawnlaffan/biodiverse/wiki/FAQ#i-imported-my-data-and-it-only-has-one-cell\n}
+            . "Do you want to add it to the project anyway?";
+        $resp =
+            Biodiverse::GUI::YesNoCancel->run( {
+                header => $header,
+                text   => $message,
+                hide_cancel => 1,
+            } );
+    }
+
+    return $resp;
 }
 
 1;

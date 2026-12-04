@@ -329,59 +329,15 @@ sub run {
             );
         }
         else {                    #  we have a spreadsheet
-            #  this is almost the same as in BaseData::Import
-
-            my $book
-              = Biodiverse::Common::IO->get_book_struct_from_spreadsheet_file (
-                file_name => $filename_utf8,  
+            my $book;
+            my @res = get_spreadsheet_cols_and_header (
+                filename => $filenames[0],
+                gui      => $gui,
             );
 
-            #  need to sort the sheets by file order
-            my $sheets = $book->[0]{sheet};
-            my @sheet_names =
-              sort { $sheets->{$a} <=> $sheets->{$b} } keys %$sheets;
+            return if !@res;  #  user bailed
 
-
-            my $param = bless {
-                type    => 'choice',
-                choices => \@sheet_names,
-                default => 0,
-                name    => 'sheet_id',
-            }, $parameter_metadata_class;
-
-            #  get the sheet ID - need to refactor this code
-            my $s_dlgxml = Gtk3::Builder->new();
-            $s_dlgxml->add_from_file(
-                $gui->get_gtk_ui_file('dlgImportParameters.ui') );
-            $dlg = $s_dlgxml->get_object('dlgImportParameters');
-            my $spreadsheet_params_table = $s_dlgxml->get_object('tableImportParameters');
-
-     # (passing $dlgxml because generateFile uses existing widget on the dialog)
-            my $ss_parameters_table = Biodiverse::GUI::ParametersTable->new;
-            my $ss_extractors = $ss_parameters_table->fill(
-                [$param],
-                $spreadsheet_params_table,
-                $s_dlgxml
-            );
-
-            $dlg->show_all;
-            $gui->move_dlg_to_same_monitor_as_other($dlg);
-            $response = $dlg->run;
-
-            #  harvest before dlg destruction
-            my $chosen_params = $ss_parameters_table->extract($ss_extractors);
-
-            $dlg->destroy;
-
-            return if $response ne 'ok';
-
-            my %chosen_params = @$chosen_params;
-            $spreadsheet_sheet_id = $sheets->{ $chosen_params{'sheet_id'} };
-
-            my @rows = Spreadsheet::Read::rows( $book->[$spreadsheet_sheet_id] );
-
-            @header     = @{ $rows[0] };
-            @line2_cols = @{ $rows[1] };
+            (\@line2_cols, \@header, $book, $spreadsheet_sheet_id) = @res;
 
             #  avoid the need to re-read the file,
             #  as import_data_spreadsheet can handle books as file args
@@ -2348,5 +2304,72 @@ sub get_txt_cols_and_header {
 
     return wantarray ? @res : \@res;
 }
+
+sub get_spreadsheet_cols_and_header {
+    my %args = @_;
+
+    my $gui   = $args{gui};
+    my $fname = $args{filename};
+
+    #  this is almost the same as in BaseData::Import
+
+    my $book
+        = Biodiverse::Common::IO->get_book_struct_from_spreadsheet_file (
+        file_name => Glib::filename_display_name ($fname),
+    );
+
+    #  need to sort the sheets by file order
+    my $sheets = $book->[0]{sheet};
+    my @sheet_names =
+        sort { $sheets->{$a} <=> $sheets->{$b} } keys %$sheets;
+
+
+    my $param = bless {
+        type    => 'choice',
+        choices => \@sheet_names,
+        default => 0,
+        name    => 'sheet_id',
+    }, $parameter_metadata_class;
+
+    #  get the sheet ID - need to refactor this code
+    my $s_dlgxml = Gtk3::Builder->new();
+    $s_dlgxml->add_from_file(
+        $gui->get_gtk_ui_file('dlgImportParameters.ui') );
+    my $dlg = $s_dlgxml->get_object('dlgImportParameters');
+    my $spreadsheet_params_table = $s_dlgxml->get_object('tableImportParameters');
+
+    # (passing $dlgxml because generateFile uses existing widget on the dialog)
+    my $ss_parameters_table = Biodiverse::GUI::ParametersTable->new;
+    my $ss_extractors = $ss_parameters_table->fill(
+        [$param],
+        $spreadsheet_params_table,
+        $s_dlgxml
+    );
+
+    $dlg->show_all;
+    $gui->move_dlg_to_same_monitor_as_other($dlg);
+    my $response = $dlg->run;
+
+    #  harvest before dlg destruction
+    my $chosen_params = $ss_parameters_table->extract($ss_extractors);
+
+    $dlg->destroy;
+
+    return if $response ne 'ok';
+
+    my %chosen_params = @$chosen_params;
+    my $spreadsheet_sheet_id = $sheets->{ $chosen_params{'sheet_id'} };
+
+    my @rows = Spreadsheet::Read::rows( $book->[$spreadsheet_sheet_id] );
+
+    my @header     = @{ $rows[0] };
+    my @line2_cols = @{ $rows[1] };
+
+    my @res = (\@line2_cols, \@header, $book, $spreadsheet_sheet_id);
+
+    return wantarray ? @res : \@res;
+
+}
+
 
 1;

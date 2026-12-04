@@ -370,79 +370,19 @@ sub run {
     my $column_settings;
     if ( !!$read_format_uses_columns ) {
 
-        my @file_names_tmp = @filenames[0 .. min (4, $#filenames)];
-        if ( scalar @filenames > 5 ) {
-            push @file_names_tmp,
-                '(Showing first 5 of ' . (scalar @filenames) . ')';
-        }
-        my $file_list_as_text = join( "\n", @file_names_tmp );
-        $file_list_label->set_text ($file_list_as_text);
-
-        my $row_widgets;
-        ( $dlg, $row_widgets ) = make_columns_dialog(
-            header            => $col_names_for_dialog,
-            wnd_main          => $gui->get_main_window,
-            row_options       => $col_options,
-            file_list_text    => $file_list_as_text,
-            max_opt_rows      => $import_params{max_opt_cols},
-            gp_axis_precision => $import_params{gp_axis_precision},
-            file_layer_label  => $read_format_is_shp ? 'Files and layers' : undef,
+        $column_settings = get_columnar_import_settings(
+            gui             => $gui,
+            filenames       => \@filenames,
+            file_list_label => $file_list_label,
+            import_params   => \%import_params,
+            col_options     => $col_options,
+            col_names_for_dialog => $col_names_for_dialog,
+            read_format_is_shp   =>  $read_format_is_shp,
         );
-        $gui->move_dlg_to_same_monitor_as_other($dlg);
-
-      GET_COLUMN_TYPES:
-        while (1) {  # Keep showing dialog until have at least one label & group
-            $response = $dlg->run();
-
-            last GET_COLUMN_TYPES
-              if $response ne 'help' && $response ne 'ok';
-
-            if ( $response eq 'help' ) {
-
-                #  do stuff
-                #print "hjelp me!\n";
-                explain_import_col_options( $dlg, $use_matrix );
-            }
-            elsif ( $response eq 'ok' ) {
-                $column_settings =
-                  get_column_settings( $row_widgets, $col_names_for_dialog );
-                my $num_groups = scalar @{ $column_settings->{groups} };
-                my $num_labels = 0;
-                if ($use_matrix) {
-                    if ( exists $column_settings->{Label_start_col} )
-                    {    #  not always present
-                        $num_labels =
-                          scalar @{ $column_settings->{Label_start_col} };  #>=1
-                            #$num_labels = 1;  #  just binary flag it
-                    }
-                }
-                else {
-                    $num_labels = scalar @{ $column_settings->{labels} };
-                }
-
-                last GET_COLUMN_TYPES if $num_groups && $num_labels;
-
-                my $text =
-                  $use_matrix
-                  ? 'Please select at least one group and the label start column'
-                  : 'Please select at least one label and one group column';
-
-                my $msg = Gtk3::MessageDialog->new(
-                    $gui->get_main_window,
-                    'modal', 'error', 'ok',
-                    $text
-                );
-
-                $msg->run();
-                $msg->destroy();
-                $column_settings = undef;
-            }
-        }
-        $dlg->destroy();
 
         if ( not $column_settings ) {    #  clean up and drop out
             cleanup_new_basedatas( \%multiple_brefs, \%multiple_is_new, $gui )
-              if ( $use_new || $one_basedata_per_file );
+              if $use_new || $one_basedata_per_file;
             return;
         }
     }
@@ -2357,5 +2297,89 @@ sub get_spreadsheet_cols_and_header {
 
 }
 
+sub get_columnar_import_settings {
+    my %args = @_;
 
+    my \@filenames = $args{filenames};
+    my $gui        = $args{gui};
+    my $use_matrix = $args{use_matrix};
+    my $file_list_label = $args{file_list_label};
+    my \%import_params  = $args{import_params};
+    my $col_options     = $args{col_options};
+    my $col_names_for_dialog = $args{col_names_for_dialog};
+    my $read_format_is_shp   = $args{read_format_is_shp};
+
+    my $column_settings;
+
+    my @file_names_tmp = @filenames[0 .. min (4, $#filenames)];
+    if ( scalar @filenames > 5 ) {
+        push @file_names_tmp,
+            '(Showing first 5 of ' . (scalar @filenames) . ')';
+    }
+    my $file_list_as_text = join( "\n", @file_names_tmp );
+    $file_list_label->set_text ($file_list_as_text);
+
+    my ( $dlg, $row_widgets ) = make_columns_dialog(
+        header            => $col_names_for_dialog,
+        wnd_main          => $gui->get_main_window,
+        row_options       => $col_options,
+        file_list_text    => $file_list_as_text,
+        max_opt_rows      => $import_params{max_opt_cols},
+        gp_axis_precision => $import_params{gp_axis_precision},
+        file_layer_label  => $read_format_is_shp ? 'Files and layers' : undef,
+    );
+    $gui->move_dlg_to_same_monitor_as_other($dlg);
+
+    GET_COLUMN_TYPES:
+    while (1) {  # Keep showing dialog until have at least one label & group
+        my $response = $dlg->run();
+
+        last GET_COLUMN_TYPES
+            if $response ne 'help' && $response ne 'ok';
+
+        if ( $response eq 'help' ) {
+
+            #  do stuff
+            #print "hjelp me!\n";
+            explain_import_col_options( $dlg, $use_matrix );
+        }
+        elsif ( $response eq 'ok' ) {
+            $column_settings =
+                get_column_settings( $row_widgets, $col_names_for_dialog );
+            my $num_groups = scalar @{ $column_settings->{groups} };
+            my $num_labels = 0;
+            if ($use_matrix) {
+                if ( exists $column_settings->{Label_start_col} )
+                {    #  not always present
+                    $num_labels =
+                        scalar @{ $column_settings->{Label_start_col} };  #>=1
+                    #$num_labels = 1;  #  just binary flag it
+                }
+            }
+            else {
+                $num_labels = scalar @{ $column_settings->{labels} };
+            }
+
+            last GET_COLUMN_TYPES if $num_groups && $num_labels;
+
+            my $text =
+                $use_matrix
+                    ? 'Please select at least one group and the label start column'
+                    : 'Please select at least one label and one group column';
+
+            my $msg = Gtk3::MessageDialog->new(
+                $gui->get_main_window,
+                'modal', 'error', 'ok',
+                $text
+            );
+
+            $msg->run();
+            $msg->destroy();
+            $column_settings = undef;
+        }
+    }
+    $dlg->destroy();
+
+    return $column_settings;
+}
 1;

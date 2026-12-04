@@ -307,39 +307,11 @@ sub run {
 
     }
     elsif ( !!$read_format_is_shp  ) {
-        
-        # find available columns from first file, assume all the same
-        croak 'no files given' if !scalar @filenames;
 
-        my $fnamebase  = $filenames[0];
-        my $layer = Biodiverse::Common::IO->get_gdal_feature_class_layer_from_path(path => $fnamebase);
-        my $schema     = $layer->GetDefn->GetSchema;
-        my $shape_type = $schema->{GeometryFields}[0]{Type};
+        $col_names_for_dialog = get_feature_data_col_names_for_dialog(
+            filenames => \@filenames,
+        );
 
-        #  this is all of the common types, but not all those supported by GDAL
-        croak '[BASEDATA] Import of point, polygon and polyline shapefiles only is supported.  '
-          . "$fnamebase is type $shape_type\n"
-          if not $shape_type =~ /Point|Polygon|Line/i;
-
-        my @field_names = qw {:shape_x :shape_y};    # we always have x,y data
-        if ( $shape_type =~ /25D|Z/ ) {
-            push( @field_names, ':shape_z' );
-        }
-        if ( $shape_type =~ /M/ ) {
-            push( @field_names, ':shape_m' );
-        }
-        if ($shape_type =~ /PolyLine/i) {
-            push( @field_names, ':shape_length' );
-        }
-        if ($shape_type =~ /Polygon/i) {
-            push( @field_names, ':shape_area' );
-        }
-
-        #  Add the remaining columns from the dbf,
-        #  these will then be fed into make_columns_dialog
-        push @field_names, map {$_->{Name}} @{$schema->{Fields}};
-
-        $col_names_for_dialog = \@field_names;
     }
     elsif ( $read_format_is_text || $read_format_is_spreadsheet ) {
 
@@ -2319,6 +2291,45 @@ sub set_raster_table_params {
     }
 
     return;
+}
+
+sub get_feature_data_col_names_for_dialog {
+    my %args = @_;
+
+    my \@filenames = $args{filenames};
+
+    # find available columns from first file, assume all the same
+    croak 'no files given' if !scalar @filenames;
+
+    my $fnamebase  = $filenames[0];
+    my $layer = Biodiverse::Common::IO->get_gdal_feature_class_layer_from_path(path => $fnamebase);
+    my $schema     = $layer->GetDefn->GetSchema;
+    my $shape_type = $schema->{GeometryFields}[0]{Type};
+
+    #  this is all of the common types, but not all those supported by GDAL
+    croak '[BASEDATA] Import of point, polygon and polyline shapefiles only is supported.  '
+        . "$fnamebase is type $shape_type\n"
+        if not $shape_type =~ /Point|Polygon|Line/i;
+
+    my @field_names = qw {:shape_x :shape_y};    # we always have x,y data
+    if ( $shape_type =~ /25D|Z/ ) {
+        push( @field_names, ':shape_z' );
+    }
+    if ( $shape_type =~ /M/ ) {
+        push( @field_names, ':shape_m' );
+    }
+    if ($shape_type =~ /PolyLine/i) {
+        push( @field_names, ':shape_length' );
+    }
+    if ($shape_type =~ /Polygon/i) {
+        push( @field_names, ':shape_area' );
+    }
+
+    #  Add the remaining columns from the dbf,
+    #  these will then be fed into make_columns_dialog
+    push @field_names, map {$_->{Name}} @{$schema->{Fields}};
+
+    return wantarray ? @field_names : \@field_names;
 }
 
 1;

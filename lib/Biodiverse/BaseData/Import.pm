@@ -861,219 +861,146 @@ sub import_data_raster {
                     $maxw = min( $xsize, $wpos + $blockw );
                     $maxh = min( $ysize, $hpos + $blockh );
 
-                    if ($use_pdl) {
-                        my $nx = $maxw - $wpos;
-                        my $ny = $maxh - $hpos;
+                    my $nx = $maxw - $wpos;
+                    my $ny = $maxh - $hpos;
 
-                        my $z = $band->GetPiddle (
-                            $wpos, $hpos,
-                            $nx,   $ny,
-                        );
-
-                        my (
-                            $nbinx,    $nbiny,
-                            $xbd_min,  $xbd_max,
-                            $ybd_min,  $ybd_max,
-                            $xgeo_min, $xgeo_max,
-                            $ygeo_min, $ygeo_max,
-                            $xcoords,  $ycoords,
-                        );
-                        my $w0 = $wpos + 0.5;
-                        my $w1 = $w0 + $nx - 1;
-                        my $h0 = $hpos + 0.5;
-                        my $h1 = $h0 + $ny - 1;
-
-
-                        if (!$tf_xy && !$tf_yx) {  #   axis-aligned raster so simpler approach
-                            #  calc for one row or col, then broadcast
-                            $xcoords = PDL->zeroes($nx)->xlinvals($w0 * $tf_xx + $tf_x0, $w1 * $tf_xx + $tf_x0);
-                            $ycoords = PDL->zeroes($ny)->transpose->ylinvals($h0 * $tf_yy + $tf_y0, $h1 * $tf_yy + $tf_y0);
-
-                            #  use minmax as order could be reversed, e.g. for many y-axes
-                            ($xgeo_min, $xgeo_max) = List::MoreUtils::minmax ($xcoords->at(0), $xcoords->at(-1));
-                            ($ygeo_min, $ygeo_max) = List::MoreUtils::minmax ($ycoords->at(0,0), $ycoords->at(0,-1));
-
-                            my $zeroes = $z->zeroes;
-                            $xcoords = $zeroes + $xcoords;
-                            $ycoords = $zeroes + $ycoords;
-                        }
-                        else {
-                            $xcoords = $z->xlinvals($w0 * $tf_xx + $tf_x0, $w1 * $tf_xx + $tf_x0);
-                            $ycoords = $z->ylinvals($h0 * $tf_yy + $tf_y0, $h1 * $tf_yy + $tf_y0);
-
-                            #  skew them if needed
-                            $xcoords  += $z->ylinvals($h0 * $tf_xy, $h1 * $tf_xy) if $tf_xy;
-                            $ycoords  += $z->xlinvals($w0 * $tf_yx, $w1 * $tf_yx) if $tf_yx;
-
-                            my $idx_extrema = PDL->new(PDL::indx, [[0,0],[0,$ny-1],[$nx-1,0],[$nx-1,$ny-1]]);
-
-                            my $extrema_x = $xcoords->indexND($idx_extrema);
-                            $xgeo_min = $extrema_x->min;
-                            $xgeo_max = $extrema_x->max;
-
-                            my $extrema_y = $ycoords->indexND($idx_extrema);
-                            $ygeo_min = $extrema_y->min;
-                            $ygeo_max = $extrema_y->max;
-                        }
-
-                        $xbd_min = bd_cell_snapper($xgeo_min, $cellorigin_e, $cellsize_e);
-                        $xbd_max = bd_cell_snapper($xgeo_max, $cellorigin_e, $cellsize_e);
-                        $nbinx   = ($xbd_max - $xbd_min) / $cellsize_e + 1;
-
-                        $ybd_min = bd_cell_snapper($ygeo_min, $cellorigin_n, $cellsize_n);
-                        $ybd_max = bd_cell_snapper($ygeo_max, $cellorigin_n, $cellsize_n);
-                        $nbiny   = ($ybd_max - $ybd_min) / $cellsize_n + 1;
-
-                        if ($labels_as_bands) {
-                            my $aggregated = PDL::whistogram2d(
-                                $xcoords->flat,
-                                $ycoords->flat,
-                                $z->flat->setnonfinitetobad->setbadtoval(0),
-                                $cellsize_e, $xbd_min - $halfcellsize_e, $nbinx,
-                                $cellsize_n, $ybd_min - $halfcellsize_n, $nbiny,
-                            );
-
-                            my $indices = $aggregated->whichND;
-                            my $xaxs = $indices->dice(0)->mult($cellsize_e)->plus($xbd_min);
-                            my $yaxs = $indices->dice(1)->mult($cellsize_n)->plus($ybd_min);
-
-                            my $dd = $xaxs->glue(0, $yaxs, $aggregated->indexND($indices)->transpose);
-
-                            for my \@arr (@{$dd->unpdl}) {
-                                my $gp = join(':', @arr[0, 1]);
-                                $gp_lb_hash{$gp}{$this_label} += $arr[2];
-                            }
-                        }
-                        else {
-                            #  inplace because we do not use them beyond this block
-                            my $bd_col = $xcoords;
-                            my $bd_row = $ycoords;
-                            $bd_col -= ($xbd_min - $halfcellsize_e);
-                            $bd_col /= $cellsize_e;
-                            $bd_col->inplace->floor;
-                            $bd_row -= ($ybd_min - $halfcellsize_n);
-                            $bd_row /= $cellsize_n;
-                            $bd_row->inplace->floor;
-                            $bd_row *= $nbinx;
-                            my $cell_ids = $bd_col += $bd_row;
-
-                            #  faster than extracting from $cell_ids
-                            my $max_id = POSIX::floor (($xbd_max - $xbd_min) / $cellsize_e)
-                                + POSIX::floor (($ybd_max - $ybd_min) / $cellsize_n) * $nbinx;
-
-                            CELL_ID:
-                            foreach my $c_id (0 .. $max_id) {
-                                my $subset = $z->where($cell_ids == $c_id);
-                                my $vals   = $z->badflag
-                                    ? $subset->where ($subset->isgood)
-                                    : $subset;
-
-                                next CELL_ID if $vals->nelem == 0;
-
-                                my $gp_col = $c_id % $nbinx;
-                                my $gp_row = ($c_id - $gp_col) / $nbinx;
-
-                                my $gp = join ':',
-                                    $xbd_min + $gp_col * $cellsize_e,
-                                    $ybd_min + $gp_row * $cellsize_n;
-
-                                my ($rle_n, $rle_v) = $vals->qsort->rle;
-
-                                my @idx  = $rle_n->list;
-                                my @vals = $rle_v->list;
-                                if (keys %catname_hash) {
-                                    @vals = map {$catname_hash{$_} // $_} @vals;
-                                }
-
-                                \my %val_hash = $gp_lb_hash{$gp} //= {};
-                                if (%val_hash) {
-                                    #  already have data so increment each key
-                                    $val_hash{$vals[$_]} += $idx[$_]
-                                        for 0 .. $#vals;
-                                }
-                                else {
-                                    #  clean slate so slice-assign
-                                    @val_hash{@vals} = @idx;
-                                }
-                            }
-                        }
-
-                        $processed_count += $z->nelem;
-
-                        $wpos += $blockw;
-                        next TILE;
-                    }
-
-                    #####  Rest of code in this block is pre-PDL approach and will be removed in future.
-                    #####  It is retained for now to provide a cross-check in the event of issues.
-
-                    \my @tile = $band->Read(
+                    my $z = $band->GetPiddle (
                         $wpos, $hpos,
-                        $maxw - $wpos,
-                        $maxh - $hpos
+                        $nx,   $ny,
                     );
 
-                    #  work with cell centres, negative offset as incremented at start of iter
-                    my $grid_yi = $hpos - 1;
+                    my (
+                        $nbinx,    $nbiny,
+                        $xbd_min,  $xbd_max,
+                        $ybd_min,  $ybd_max,
+                        $xgeo_min, $xgeo_max,
+                        $ygeo_min, $ygeo_max,
+                        $xcoords,  $ycoords,
+                    );
+                    my $w0 = $wpos + 0.5;
+                    my $w1 = $w0 + $nx - 1;
+                    my $h0 = $hpos + 0.5;
+                    my $h1 = $h0 + $ny - 1;
 
-                    foreach my $lineref (@tile) {
-                        my ( $ngeo, $ncell, $grpn, $grpstring );
-                        $grid_yi++;
-                        #  no transform so constant y for this line
-                        if ( !$tf_yx ) {
-                            $grpn = $ycoords[$grid_yi];
+
+                    if (!$tf_xy && !$tf_yx) {  #   axis-aligned raster so simpler approach
+                        #  calc for one row or col, then broadcast
+                        $xcoords = PDL->zeroes($nx)->xlinvals($w0 * $tf_xx + $tf_x0, $w1 * $tf_xx + $tf_x0);
+                        $ycoords = PDL->zeroes($ny)->transpose->ylinvals($h0 * $tf_yy + $tf_y0, $h1 * $tf_yy + $tf_y0);
+
+                        #  use minmax as order could be reversed, e.g. for many y-axes
+                        ($xgeo_min, $xgeo_max) = List::MoreUtils::minmax ($xcoords->at(0), $xcoords->at(-1));
+                        ($ygeo_min, $ygeo_max) = List::MoreUtils::minmax ($ycoords->at(0,0), $ycoords->at(0,-1));
+
+                        my $zeroes = $z->zeroes;
+                        $xcoords = $zeroes + $xcoords;
+                        $ycoords = $zeroes + $ycoords;
+                    }
+                    else {
+                        $xcoords = $z->xlinvals($w0 * $tf_xx + $tf_x0, $w1 * $tf_xx + $tf_x0);
+                        $ycoords = $z->ylinvals($h0 * $tf_yy + $tf_y0, $h1 * $tf_yy + $tf_y0);
+
+                        #  skew them if needed
+                        $xcoords  += $z->ylinvals($h0 * $tf_xy, $h1 * $tf_xy) if $tf_xy;
+                        $ycoords  += $z->xlinvals($w0 * $tf_yx, $w1 * $tf_yx) if $tf_yx;
+
+                        my $idx_extrema = PDL->new(PDL::indx, [[0,0],[0,$ny-1],[$nx-1,0],[$nx-1,$ny-1]]);
+
+                        my $extrema_x = $xcoords->indexND($idx_extrema);
+                        $xgeo_min = $extrema_x->min;
+                        $xgeo_max = $extrema_x->max;
+
+                        my $extrema_y = $ycoords->indexND($idx_extrema);
+                        $ygeo_min = $extrema_y->min;
+                        $ygeo_max = $extrema_y->max;
+                    }
+
+                    $xbd_min = bd_cell_snapper($xgeo_min, $cellorigin_e, $cellsize_e);
+                    $xbd_max = bd_cell_snapper($xgeo_max, $cellorigin_e, $cellsize_e);
+                    $nbinx   = ($xbd_max - $xbd_min) / $cellsize_e + 1;
+
+                    $ybd_min = bd_cell_snapper($ygeo_min, $cellorigin_n, $cellsize_n);
+                    $ybd_max = bd_cell_snapper($ygeo_max, $cellorigin_n, $cellsize_n);
+                    $nbiny   = ($ybd_max - $ybd_min) / $cellsize_n + 1;
+
+                    if ($labels_as_bands) {
+                        my $aggregated = PDL::whistogram2d(
+                            $xcoords->flat,
+                            $ycoords->flat,
+                            $z->flat->setnonfinitetobad->setbadtoval(0),
+                            $cellsize_e, $xbd_min - $halfcellsize_e, $nbinx,
+                            $cellsize_n, $ybd_min - $halfcellsize_n, $nbiny,
+                        );
+
+                        my $indices = $aggregated->whichND;
+                        my $xaxs = $indices->dice(0)->mult($cellsize_e)->plus($xbd_min);
+                        my $yaxs = $indices->dice(1)->mult($cellsize_n)->plus($ybd_min);
+
+                        my $dd = $xaxs->glue(0, $yaxs, $aggregated->indexND($indices)->transpose);
+
+                        for my \@arr (@{$dd->unpdl}) {
+                            my $gp = join(':', @arr[0, 1]);
+                            $gp_lb_hash{$gp}{$this_label} += $arr[2];
                         }
+                    }
+                    else {
+                        #  inplace because we do not use them beyond this block
+                        my $bd_col = $xcoords;
+                        my $bd_row = $ycoords;
+                        $bd_col -= ($xbd_min - $halfcellsize_e);
+                        $bd_col /= $cellsize_e;
+                        $bd_col->inplace->floor;
+                        $bd_row -= ($ybd_min - $halfcellsize_n);
+                        $bd_row /= $cellsize_n;
+                        $bd_row->inplace->floor;
+                        $bd_row *= $nbinx;
+                        my $cell_ids = $bd_col += $bd_row;
 
-                        my $prev_gp_x = $tf_x0 - 100; #  just need something west of the origin
+                        #  faster than extracting from $cell_ids
+                        my $max_id = POSIX::floor (($xbd_max - $xbd_min) / $cellsize_e)
+                            + POSIX::floor (($ybd_max - $ybd_min) / $cellsize_n) * $nbinx;
 
-                        my $grid_xi = $wpos - 1;
+                        CELL_ID:
+                        foreach my $c_id (0 .. $max_id) {
+                            my $subset = $z->where($cell_ids == $c_id);
+                            my $vals   = $z->badflag
+                                ? $subset->where ($subset->isgood)
+                                : $subset;
 
-                      COLUMN:
-                        foreach my $entry (@$lineref) {
-                            $grid_xi++;
+                            next CELL_ID if $vals->nelem == 0;
 
-                            # need to add check for empty groups
-                            # when it is added as an argument
-                            next COLUMN
-                              if $have_nodata_value
-                              and $nodata_is_numeric
-                                ? $entry == $nodata_value
-                                : $entry eq $nodata_value;  #  NaN comes through as text
+                            my $gp_col = $c_id % $nbinx;
+                            my $gp_row = ($c_id - $gp_col) / $nbinx;
 
-                            my $grpe = !$tf_xy ? $xcoords[$grid_xi] : do {
-                                my $egeo  = $tf_x0 + ($grid_xi + 0.5) * $tf_xx + ($grid_yi + 0.5) * $tf_xy;
-                                my $ecell = floor(($egeo - $cellorigin_e) / $cellsize_e);
-                                $cellorigin_e_hc + $ecell * $cellsize_e;
-                            };
+                            my $gp = join ':',
+                                $xbd_min + $gp_col * $cellsize_e,
+                                $ybd_min + $gp_row * $cellsize_n;
 
-                            if ($tf_yx) {    #  need to transform the y coords
-                                $ngeo  = $tf_y0 + ($grid_xi + 0.5) * $tf_yx + ($grid_yi + 0.5) * $tf_yy;
-                                $ncell = floor( ( $ngeo - $cellorigin_n ) / $cellsize_n );
-                                $grpn  = $cellorigin_n_hc + $ncell * $cellsize_n;
+                            my ($rle_n, $rle_v) = $vals->qsort->rle;
 
-                                #  cannot guarantee constant groups
-                                #  for rotated/transformed data
-                                #  so we need a new group name
-                                $grpstring = join $el_sep, ( $grpe, $grpn );
+                            my @idx  = $rle_n->list;
+                            my @vals = $rle_v->list;
+                            if (keys %catname_hash) {
+                                @vals = map {$catname_hash{$_} // $_} @vals;
                             }
-                            elsif ($prev_gp_x != $grpe) {
-                                #  only need to build the group name if $grpe has not changed
-                                $grpstring = join $el_sep, ( $grpe, $grpn );
-                                $prev_gp_x = $grpe;
+
+                            \my %val_hash = $gp_lb_hash{$gp} //= {};
+                            if (%val_hash) {
+                                #  already have data so increment each key
+                                $val_hash{$vals[$_]} += $idx[$_]
+                                    for 0 .. $#vals;
                             }
+                            else {
+                                #  clean slate so slice-assign
+                                @val_hash{@vals} = @idx;
+                            }
+                        }
+                    }
 
-                            #  collate the data
-                            #  we only handle values as labels here
-                            $gp_lb_hash{$grpstring}{$catname_hash{$entry} //= $entry} ++;
-
-                        }    # each entry on line
-
-
-                        #  saves incrementing inside the loop
-                        $processed_count += scalar @$lineref;
-                    }    # each line in block
+                    $processed_count += $z->nelem;
 
                     $wpos += $blockw;
+
                 }    # each block in width
 
                 $hpos += $blockh;

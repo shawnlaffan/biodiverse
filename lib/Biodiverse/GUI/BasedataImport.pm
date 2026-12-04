@@ -60,16 +60,6 @@ my $lat_lon_widget_tooltip_text = <<~'END_LL_TOOLTIP_TEXT'
     END_LL_TOOLTIP_TEXT
 ;
 
-my $max_row_spinner_tooltip_text = <<~'END_MAX_ROW_TOOLTIP_TEXT'
-    Too many columns will slow down the GUI.
-    Set this to a small number to make it
-    manageable when the input file has a large
-    number of columns and the options can be set
-    using the first few columns,
-    e.g. a large matrix format file
-    END_MAX_ROW_TOOLTIP_TEXT
-;
-
 ##################################################
 # High-level procedure
 ##################################################
@@ -247,31 +237,9 @@ sub run {
         } @$p;
         $args{parameters} = \@p2;
     }
-    my $max_col_spinner = {
-        name    => 'max_opt_cols',
-        type    => 'integer',
-        default => 150,
-        label_text =>
-'Maximum number of header columns to show options for (includes remap dialogues)',
-        tooltip => $max_row_spinner_tooltip_text,
-    };
-    push @{ $args{parameters} }, $max_col_spinner;
 
-    my $gp_axis_dp = $ENV{BD_IMPORT_DP} || 7;
-    if ( !looks_like_number $gp_axis_dp) {
-        $gp_axis_dp = 7;
-    }
-    my $gp_axis_precision_spinner = {
-        name       => 'gp_axis_precision',
-        type       => 'integer',
-        default    => $gp_axis_dp,
-        min        => 1,
-        max        => 15,
-        label_text => 'Number of decimal places used in cell sizes',
-        tooltip =>
-'Number of decimal places in cell size specifiers (sizes and offsets)',
-    };
-    push @{ $args{parameters} }, $gp_axis_precision_spinner;
+    push @{ $args{parameters} }, get_max_col_spinner();
+    push @{ $args{parameters} }, get_axis_precision_spinner();
 
     #  should not need to do this
     for ( @{ $args{parameters} } ) {
@@ -2295,5 +2263,47 @@ sub process_feature_data_filenames {
     return wantarray ? @f2 : \@f2;
 }
 
+sub get_max_col_spinner {
+    state $max_row_spinner_tooltip_text = <<~'END_MAX_ROW_TOOLTIP_TEXT'
+        Too many columns will slow down the GUI.
+        Set this to a small number to make it
+        manageable when the input file has a large
+        number of columns and the options can be set
+        using the first few columns,
+        e.g. a large matrix format file
+        END_MAX_ROW_TOOLTIP_TEXT
+    ;
+    my $max_col_spinner = {
+        name    => 'max_opt_cols',
+        type    => 'integer',
+        default => 150,
+        label_text =>
+            'Maximum number of header columns to show options for (includes remap dialogues)',
+        tooltip => $max_row_spinner_tooltip_text,
+    };
+    bless $max_col_spinner, $parameter_metadata_class;
+
+    return $max_col_spinner;
+}
+
+sub get_axis_precision_spinner {
+    my $gp_axis_dp = $ENV{BD_IMPORT_DP} || 7;
+    if ( !looks_like_number $gp_axis_dp) {
+        $gp_axis_dp = 7;
+    }
+    my $gp_axis_precision_spinner = {
+        name       => 'gp_axis_precision',
+        type       => 'integer',
+        default    => $gp_axis_dp,
+        min        => 1,
+        max        => 15,
+        label_text => 'Number of decimal places used in cell sizes',
+        tooltip =>
+            'Number of decimal places in cell size specifiers (sizes and offsets)',
+    };
+    bless $gp_axis_precision_spinner, $parameter_metadata_class;
+
+    return $gp_axis_precision_spinner;
+}
 
 1;

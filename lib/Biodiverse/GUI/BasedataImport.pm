@@ -108,39 +108,12 @@ sub run {
 
     # Get selected filenames
     \my @filenames = $dlgxml->get_object($filechooser_input)->get_filenames();
+    if (!!$read_format_is_shp) {
+        @filenames = process_feature_data_filenames (filenames => \@filenames);
+    }
+
     my @def_cellsizes = ( $default_cell_size, $default_cell_size );
 
-    if (!!$read_format_is_shp) {
-
-        my %feature_db_layers;
-
-        #  Fix any gdb selections.
-        #  We cannot specify the layer name from the gdbtable.
-        #  Users might select multiple such files, in which case we uniqify to the db name.
-        @filenames = List::Util::uniq +map {$_ =~ /\.gdbtable$/ ? path($_)->parent : $_} @filenames;
-
-        #  get the layers for the feature databases
-        #  ideally we would develop a treeview widget to select them all at once...
-        my @f2;
-        foreach my $fname (@filenames) {
-            my $db = eval {
-                Geo::GDAL::FFI::Open($fname);
-            };
-            croak "$@\n" if $@;
-            $feature_db_layers{$fname} = undef;
-            my @db_layers;
-            if ($db->GetLayerCount > 1) {
-                @db_layers = get_gdal_layer_selection($db);
-                croak 'No layers selected' if !@db_layers;
-                push @f2, map {"${fname}:$_"} @db_layers;
-            }
-            else {
-                push @f2, $fname;
-            }
-        }
-
-        @filenames = @f2;
-    }
 
     $use_new = $dlgxml->get_object($chk_new)->get_active();
 
@@ -2286,5 +2259,41 @@ sub add_remap_row {
 
     return;
 }
+
+sub process_feature_data_filenames {
+    my %args = @_;
+
+    my @filenames = @{$args{filenames}};
+
+    my %feature_db_layers;
+
+    #  Fix any gdb selections.
+    #  We cannot specify the layer name from the gdbtable.
+    #  Users might select multiple such files, in which case we uniqify to the db name.
+    @filenames = List::Util::uniq +map {$_ =~ /\.gdbtable$/ ? path($_)->parent : $_} @filenames;
+
+    #  get the layers for the feature databases
+    #  ideally we would develop a treeview widget to select them all at once...
+    my @f2;
+    foreach my $fname (@filenames) {
+        my $db = eval {
+            Geo::GDAL::FFI::Open($fname);
+        };
+        croak "$@\n" if $@;
+        $feature_db_layers{$fname} = undef;
+        my @db_layers;
+        if ($db->GetLayerCount > 1) {
+            @db_layers = get_gdal_layer_selection($db);
+            croak 'No layers selected' if !@db_layers;
+            push @f2, map {"${fname}:$_"} @db_layers;
+        }
+        else {
+            push @f2, $fname;
+        }
+    }
+
+    return wantarray ? @f2 : \@f2;
+}
+
 
 1;

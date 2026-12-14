@@ -32,7 +32,7 @@ require Biodiverse::GUI::Popup;
 require Biodiverse::GUI::Tabs::Outputs;
 require Biodiverse::GUI::YesNoCancel;
 use Biodiverse::GUI::ProgressDialog;
-use Biodiverse::GUI::DeleteElementProperties;
+# use Biodiverse::GUI::DeleteElementProperties;
 
 
 require Biodiverse::BaseData;

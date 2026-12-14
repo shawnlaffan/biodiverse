@@ -8,7 +8,6 @@ use Scalar::Util qw { blessed };
 
 use Gtk3;
 use Biodiverse::GUI::Project;
-use Biodiverse::GUI::Export;
 
 use English ( -no_match_vars );
 
@@ -377,6 +376,7 @@ sub on_export {
 
     }
 
+    require Biodiverse::GUI::Export;
     Biodiverse::GUI::Export::Run($object);
 
     return;

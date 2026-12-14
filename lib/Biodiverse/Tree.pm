@@ -46,6 +46,7 @@ use parent qw /
     Biodiverse::Common::Params
     Biodiverse::Common::Rand
     Biodiverse::Common::CSV
+    Biodiverse::Common::Metadata
     Biodiverse::Common
 /;
 

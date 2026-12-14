@@ -29,17 +29,14 @@ require Biodiverse::GUI::MatrixImport;
 require Biodiverse::GUI::PhylogenyImport;
 require Biodiverse::GUI::OpenDialog;
 require Biodiverse::GUI::Popup;
-require Biodiverse::GUI::Exclusions;
-require Biodiverse::GUI::Export;
 require Biodiverse::GUI::Tabs::Outputs;
 require Biodiverse::GUI::YesNoCancel;
 use Biodiverse::GUI::ProgressDialog;
-use Biodiverse::GUI::DeleteElementProperties;
+# use Biodiverse::GUI::DeleteElementProperties;
 
 
 require Biodiverse::BaseData;
 require Biodiverse::Matrix;
-require Biodiverse::GUI::RemapGUI;
 require Biodiverse::Remap;
 
 
@@ -1018,6 +1015,7 @@ sub do_remap {
     }
 
     # ask what type of remap, what is getting remapped to what etc.
+    require Biodiverse::GUI::RemapGUI;
     my $remap_gui = Biodiverse::GUI::RemapGUI->new();
     my $pre_remap_dlg_results 
        = $remap_gui->pre_remap_dlg (
@@ -1363,41 +1361,48 @@ sub do_duplicate_basedata {
     return;
 }
 
+{
+    #  require here to avoid circular imports
+    sub run_export_dlg {
+        require Biodiverse::GUI::Export;
+        Biodiverse::GUI::Export::Run(@_);
+    }
 
-sub do_export_groups {
-    my $self = shift;
+    sub do_export_groups {
+        my $self = shift;
 
-    my $base_ref = $self->{project}->get_selected_base_data();
-    Biodiverse::GUI::Export::Run( $base_ref->get_groups_ref );
+        my $base_ref = $self->{project}->get_selected_base_data();
+        run_export_dlg($base_ref->get_groups_ref);
 
-    return;
-}
+        return;
+    }
 
-sub do_export_labels {
-    my $self = shift;
+    sub do_export_labels {
+        my $self = shift;
 
-    my $base_ref = $self->{project}->get_selected_base_data();
-    Biodiverse::GUI::Export::Run( $base_ref->get_labels_ref );
+        my $base_ref = $self->{project}->get_selected_base_data();
+        run_export_dlg($base_ref->get_labels_ref);
 
-    return;
-}
+        return;
+    }
 
-sub do_export_matrix {
-    my $self = shift;
+    sub do_export_matrix {
+        my $self = shift;
 
-    my $object = $self->{project}->get_selected_matrix || return;
-    Biodiverse::GUI::Export::Run($object);
+        my $object = $self->{project}->get_selected_matrix || return;
+        run_export_dlg($object);
 
-    return;
-}
+        return;
+    }
 
-sub do_export_phylogeny {
-    my $self = shift;
+    sub do_export_phylogeny {
+        my $self = shift;
 
-    my $object = $self->{project}->get_selected_phylogeny || return;
-    Biodiverse::GUI::Export::Run($object);
+        my $object = $self->{project}->get_selected_phylogeny || return;
+        run_export_dlg($object);
 
-    return;
+        return;
+    }
 }
 
 # Saves an object in native format
@@ -2744,6 +2749,7 @@ sub do_run_exclusions {
     }
 
     my $exclusions_hash = $basedata->get_param('EXCLUSION_HASH');
+    require Biodiverse::GUI::Exclusions;
     if ( Biodiverse::GUI::Exclusions::show_dialog($exclusions_hash) ) {
 
         #print Data::Dumper::Dumper($exclusions_hash);

@@ -9,7 +9,7 @@ use List::Util qw/min max all/;
 use Scalar::Util qw /blessed/;
 use List::MoreUtils qw /minmax/;
 use Gtk3;
-use Biodiverse::GUI::GUIManager;
+
 use Biodiverse::GUI::Project;
 use Carp;
 use Sort::Key::Natural qw /natsort/;
@@ -209,7 +209,7 @@ END_OF_GT2_AXIS_TEXT
   ;
 
     my $dialog = Gtk3::MessageDialog->new (
-        Biodiverse::GUI::GUIManager->get_main_window,
+        $self->get_gui_instance->get_main_window,
         'destroy-with-parent',
         'warning',
         'ok',
@@ -574,7 +574,7 @@ sub on_set_legend_font_size {
     my $current_size = $legend->get_font_size;
     my $dlg = Gtk3::Dialog->new_with_buttons (
         'Set legend font size',
-        Biodiverse::GUI::GUIManager->get_main_window,
+        $self->get_gui_instance->get_main_window,
         'destroy-with-parent',
         'gtk-ok' => 'ok',
         'gtk-cancel' => 'cancel',
@@ -695,7 +695,7 @@ sub on_colour_mode_changed {
                 $colour_select->set_current_rgba($col);
             }
             $colour_dialog->show_all();
-            Biodiverse::GUI::GUIManager->instance->move_dlg_to_same_monitor_as_other ($colour_dialog);
+            $self->get_gui_instance->move_dlg_to_same_monitor_as_other ($colour_dialog);
             my $response = $colour_dialog->run;
             if ($response eq 'ok') {
                 $self->{hue} = $colour_select->get_current_rgba();
@@ -886,7 +886,7 @@ sub get_colour_from_chooser {
     }
 
     $dialog->show;
-    Biodiverse::GUI::GUIManager->instance->move_dlg_to_same_monitor_as_other ($dialog);
+    $self->get_gui_instance->move_dlg_to_same_monitor_as_other ($dialog);
 
     if ($dialog->run eq 'ok') {
         $colour = $dialog->get_rgba;
@@ -945,7 +945,7 @@ sub on_set_tree_line_widths {
 
     my $dlg = Gtk3::Dialog->new_with_buttons (
         'Set branch width',
-        Biodiverse::GUI::GUIManager->get_main_window,
+        $self->get_gui_instance->get_main_window,
         'destroy-with-parent',
         'gtk-ok' => 'ok',
         'gtk-cancel' => 'cancel',
@@ -988,7 +988,7 @@ sub on_tree_background_colour_changed {
         $colour_dialog->set_rgba ($current_colour);
     }
     $colour_dialog->show_all();
-    Biodiverse::GUI::GUIManager->instance->move_dlg_to_same_monitor_as_other ($colour_dialog);
+    $self->get_gui_instance->move_dlg_to_same_monitor_as_other ($colour_dialog);
     my $response = $colour_dialog->run;
     if ($response eq 'ok') {
         my $hue = $colour_dialog->get_rgba();
@@ -1499,7 +1499,7 @@ sub run_dlg_extra_calc_options {
 
     my %results;
 
-    my $gui = Biodiverse::GUI::GUIManager->instance;
+    my $gui = $self->get_gui_instance;
     my $project = $gui->get_project;
 
     my $runs_get_node_hash = $calc_options->{get_node_range_hash} && grep { $_ eq 'get_node_range_hash' } @$calcs;
@@ -1509,7 +1509,7 @@ sub run_dlg_extra_calc_options {
 
         my $dlg = Gtk3::Dialog->new_with_buttons (
             'Tree node ranges',
-            Biodiverse::GUI::GUIManager->get_main_window,
+            $gui->get_main_window,
             'destroy-with-parent',
             'gtk-ok' => 'ok',
             'gtk-cancel' => 'cancel',
@@ -1800,7 +1800,7 @@ sub load_range_table_as_hash {
 
     my $max_cols_to_show = $args{max_cols_to_show} || 100;
 
-    my $gui = Biodiverse::GUI::GUIManager->instance;
+    my $gui = $self->get_gui_instance;
     my $project = $gui->get_project;
 
     # Get filename for the name-translation file
@@ -2010,6 +2010,11 @@ sub on_show_hide_parameters_table {
     $table->set_visible ($active);
 
     return;
+}
+
+sub get_gui_instance {
+    require Biodiverse::GUI::GUIManager;
+    return Biodiverse::GUI::GUIManager->instance;
 }
 
 1;

@@ -7,9 +7,7 @@ use Carp;
 use Scalar::Util qw { blessed };
 
 use Gtk3;
-use Biodiverse::GUI::GUIManager;
 use Biodiverse::GUI::Project;
-use Biodiverse::GUI::Export;
 
 use English ( -no_match_vars );
 
@@ -20,6 +18,7 @@ use parent qw {Biodiverse::GUI::Tabs::Tab};
 sub new {
     my $class = shift;
 
+    require Biodiverse::GUI::GUIManager;
     my $self = {gui => Biodiverse::GUI::GUIManager->instance};
     #weaken ($self->{gui}) if (not isweak ($self->{gui}));  #  avoid circular refs?
     bless $self, $class;
@@ -377,6 +376,7 @@ sub on_export {
 
     }
 
+    require Biodiverse::GUI::Export;
     Biodiverse::GUI::Export::Run($object);
 
     return;

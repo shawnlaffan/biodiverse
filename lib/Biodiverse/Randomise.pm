@@ -41,7 +41,6 @@ my $parameter_metadata_class      = 'Biodiverse::Metadata::Parameter';
 my $parameter_rand_metadata_class = 'Biodiverse::Metadata::Parameter';
 
 
-require Biodiverse::BaseData;
 use Biodiverse::Progress;
 use Biodiverse::Logger qw /logger/;
 
@@ -910,8 +909,8 @@ sub get_randomised_basedata {
     my $non_const_bd = $self->get_cached_value ($cache_key_rand_bd);
 
     if (!$const_bd && !$non_const_bd) {
-        $const_bd     = Biodiverse::BaseData->new($bd->get_params_hash);
-        $non_const_bd = Biodiverse::BaseData->new($bd->get_params_hash);
+        $const_bd     = $bd->new($bd->get_params_hash);
+        $non_const_bd = $bd->new($bd->get_params_hash);
 
         $const_bd->rename(new_name => $const_bd->get_name . ' constant label subset');
         $non_const_bd->rename(new_name => $non_const_bd->get_name . ' random label subset');
@@ -2594,7 +2593,8 @@ sub get_rand_structured_subset {
     my $rand_function = $args{rand_function};
 
     my $bd = $args{basedata_ref} || $self->get_param ('BASEDATA_REF');
-    my $new_bd = Biodiverse::BaseData->new($bd->get_params_hash);
+
+    my $new_bd = $bd->new($bd->get_params_hash);
     
     my $def_query = $args{definition_query};
 
@@ -2665,7 +2665,7 @@ sub get_rand_structured_subset {
 
     #  create if not already stored
     if (!$bd_failed_def_query && $failed_def_query) {
-        $bd_failed_def_query = Biodiverse::BaseData->new ($bd->get_params_hash);
+        $bd_failed_def_query = $bd->new ($bd->get_params_hash);
 
         foreach my $nbr_group (keys %$failed_def_query) {
             my $tmp = $bd->get_labels_in_group_as_hash_aa ($nbr_group);
@@ -2808,7 +2808,7 @@ sub get_basedata_subset {
     \my @nbrs_to_check = $args{groups};
     my $csv_object = $args{csv_object};
 
-    my $subset_bd = Biodiverse::BaseData->new ($bd->get_params_hash);
+    my $subset_bd = $bd->new ($bd->get_params_hash);
     $subset_bd->rename (new_name => "subset $name");
 
     for my $nbr_group (@nbrs_to_check) {

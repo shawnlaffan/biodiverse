@@ -69,10 +69,7 @@ our $EMPTY_STRING = q{};
 sub new {
     my $class = shift;
 
-    #my %self;
-
-    #my $self = {};
-    my $self = bless {}, $class;
+    my $self = bless {}, (blessed $class) // $class;
 
     my %args = @_;
 

@@ -90,7 +90,7 @@ sub delete_cached_value {
 
 sub get_volatile_cache {
     my $self = shift;
-    use Biodiverse::VCache;
+    require Biodiverse::VCache;
     $self->{_cache}{_vcache} //= Biodiverse::VCache->new;
 }
 

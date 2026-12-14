@@ -18,8 +18,6 @@ use Path::Tiny qw /path/;
 
 our $VERSION = '6.99_001';
 
-use Biodiverse::GUI::GUIManager;
-use Biodiverse::GUI::ParametersTable;
 use Biodiverse::GUI::YesNoCancel;
 
 use 5.010;
@@ -33,6 +31,7 @@ sub Run {
     #  eg if nothing is highlighted
     return if ! defined $object;
 
+    require Biodiverse::GUI::GUIManager;
     my $gui = Biodiverse::GUI::GUIManager->instance;
 
     #  stop keyboard events being applied to any open tabs
@@ -65,6 +64,7 @@ sub Run {
         my $format_table = $dlgxml->get_object('tableImportParameters');
 
         # (passing $dlgxml because generateFile uses existing widget on the dialog)
+        require Biodiverse::GUI::ParametersTable;
         my $parameters_table = Biodiverse::GUI::ParametersTable->new;
         my $format_extractors
             = $parameters_table->fill(
@@ -186,6 +186,7 @@ sub choose_file_location_dialog {
     # Build widgets for parameters
     my $table = $dlgxml->get_object('tableParameters');
     # (passing $dlgxml because generateFile uses existing widget on the dialog)
+    require Biodiverse::GUI::ParametersTable;
     my $parameters_table = Biodiverse::GUI::ParametersTable->new;
     my $extractors
         = $parameters_table->fill(

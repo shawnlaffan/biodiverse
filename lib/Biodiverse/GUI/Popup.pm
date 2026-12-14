@@ -13,7 +13,6 @@ our $VERSION = '6.99_001';
 
 use English qw { -no_match_vars };
 
-use Biodiverse::GUI::GUIManager;
 use Biodiverse::GUI::PopupObject; # defined at the bottom of this file
 
 =head1
@@ -109,7 +108,7 @@ sub show_popup {
 }
 
 sub make_dialog {
-    my $gui = Biodiverse::GUI::GUIManager->instance;
+    my $gui = get_gui_instance();
 
     my $dlgxml = Gtk3::Builder->new();
     $dlgxml->add_from_file($gui->get_gtk_ui_file('wndCellPopup.ui'));
@@ -374,9 +373,10 @@ sub get_text_for_clipboard {
     my $listname = $popup->{listname};
     my $model = $list->get_model();
 
+    my $gui = get_gui_instance();
+
     #   should not happen now as we copy to clipboard immediately
     if (!$model) {
-        my $gui = Biodiverse::GUI::GUIManager->instance;
         my $e = "Unable to paste data.\nPopup has been closed so link with source data is lost\n";
         $gui->report_error($e);
         return;
@@ -388,7 +388,6 @@ sub get_text_for_clipboard {
         $iter = $model->get_iter_first();
     };
     if ($EVAL_ERROR) {
-        my $gui = Biodiverse::GUI::GUIManager->instance;
         $gui->report_error($EVAL_ERROR);
         return;
     }
@@ -412,6 +411,10 @@ sub get_text_for_clipboard {
     return $text;
 }
 
+sub get_gui_instance {
+    require Biodiverse::GUI::GUIManager;
+    return Biodiverse::GUI::GUIManager->instance;
+}
 
 
 1;

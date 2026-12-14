@@ -9,8 +9,6 @@ use English ( -no_match_vars );
 
 our $VERSION = '6.99_001';
 
-use Biodiverse::GUI::GUIManager;
-
 =head1
 Implements a yes/no/cancel dialog
 
@@ -51,6 +49,7 @@ sub run {
         );
     }
 
+    require Biodiverse::GUI::GUIManager;
     my $gui = Biodiverse::GUI::GUIManager->instance;
 
     my $dlgxml = Gtk3::Builder->new();

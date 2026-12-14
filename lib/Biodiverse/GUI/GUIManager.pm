@@ -29,7 +29,6 @@ require Biodiverse::GUI::MatrixImport;
 require Biodiverse::GUI::PhylogenyImport;
 require Biodiverse::GUI::OpenDialog;
 require Biodiverse::GUI::Popup;
-require Biodiverse::GUI::Export;
 require Biodiverse::GUI::Tabs::Outputs;
 require Biodiverse::GUI::YesNoCancel;
 use Biodiverse::GUI::ProgressDialog;
@@ -1362,41 +1361,48 @@ sub do_duplicate_basedata {
     return;
 }
 
+{
+    #  require here to avoid circular imports
+    sub run_export_dlg {
+        require Biodiverse::GUI::Export;
+        Biodiverse::GUI::Export::Run(@_);
+    }
 
-sub do_export_groups {
-    my $self = shift;
+    sub do_export_groups {
+        my $self = shift;
 
-    my $base_ref = $self->{project}->get_selected_base_data();
-    Biodiverse::GUI::Export::Run( $base_ref->get_groups_ref );
+        my $base_ref = $self->{project}->get_selected_base_data();
+        run_export_dlg($base_ref->get_groups_ref);
 
-    return;
-}
+        return;
+    }
 
-sub do_export_labels {
-    my $self = shift;
+    sub do_export_labels {
+        my $self = shift;
 
-    my $base_ref = $self->{project}->get_selected_base_data();
-    Biodiverse::GUI::Export::Run( $base_ref->get_labels_ref );
+        my $base_ref = $self->{project}->get_selected_base_data();
+        run_export_dlg($base_ref->get_labels_ref);
 
-    return;
-}
+        return;
+    }
 
-sub do_export_matrix {
-    my $self = shift;
+    sub do_export_matrix {
+        my $self = shift;
 
-    my $object = $self->{project}->get_selected_matrix || return;
-    Biodiverse::GUI::Export::Run($object);
+        my $object = $self->{project}->get_selected_matrix || return;
+        run_export_dlg($object);
 
-    return;
-}
+        return;
+    }
 
-sub do_export_phylogeny {
-    my $self = shift;
+    sub do_export_phylogeny {
+        my $self = shift;
 
-    my $object = $self->{project}->get_selected_phylogeny || return;
-    Biodiverse::GUI::Export::Run($object);
+        my $object = $self->{project}->get_selected_phylogeny || return;
+        run_export_dlg($object);
 
-    return;
+        return;
+    }
 }
 
 # Saves an object in native format

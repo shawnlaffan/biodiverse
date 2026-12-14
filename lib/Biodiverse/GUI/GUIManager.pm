@@ -29,7 +29,6 @@ require Biodiverse::GUI::MatrixImport;
 require Biodiverse::GUI::PhylogenyImport;
 require Biodiverse::GUI::OpenDialog;
 require Biodiverse::GUI::Popup;
-require Biodiverse::GUI::Exclusions;
 require Biodiverse::GUI::Export;
 require Biodiverse::GUI::Tabs::Outputs;
 require Biodiverse::GUI::YesNoCancel;
@@ -2744,6 +2743,7 @@ sub do_run_exclusions {
     }
 
     my $exclusions_hash = $basedata->get_param('EXCLUSION_HASH');
+    require Biodiverse::GUI::Exclusions;
     if ( Biodiverse::GUI::Exclusions::show_dialog($exclusions_hash) ) {
 
         #print Data::Dumper::Dumper($exclusions_hash);

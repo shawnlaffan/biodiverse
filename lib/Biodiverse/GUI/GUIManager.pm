@@ -39,7 +39,6 @@ use Biodiverse::GUI::DeleteElementProperties;
 
 require Biodiverse::BaseData;
 require Biodiverse::Matrix;
-require Biodiverse::GUI::RemapGUI;
 require Biodiverse::Remap;
 
 
@@ -1018,6 +1017,7 @@ sub do_remap {
     }
 
     # ask what type of remap, what is getting remapped to what etc.
+    require Biodiverse::GUI::RemapGUI;
     my $remap_gui = Biodiverse::GUI::RemapGUI->new();
     my $pre_remap_dlg_results 
        = $remap_gui->pre_remap_dlg (

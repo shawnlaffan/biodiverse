@@ -23,7 +23,6 @@ my $TRUE  = 'TRUE';
 my $FALSE = 'FALSE';
 my $NULL_STRING = q//;
 
-use Biodiverse::GUI::GUIManager;
 use Biodiverse::Exception;
 
 no warnings 'redefine';
@@ -34,7 +33,7 @@ sub new {
     my $progress = shift || 0;
     my $title    = shift || $NULL_STRING;
 
-    my $gui = Biodiverse::GUI::GUIManager->instance;
+    my $gui = $class->get_gui_instance;
 
     # Need a better method of detecting if we are run from a GUI
     my $check = $gui->get_gtk_ui_path;
@@ -85,7 +84,7 @@ sub end_dialog {
 
     # assume destroyed by method that created the progress bar, unlink from
     # gui display window
-    my $gui = Biodiverse::GUI::GUIManager->instance;
+    my $gui = $self->get_gui_instance;
     $gui->clear_progress_entry($self);
 
     foreach my $key (keys %$self) {
@@ -227,6 +226,11 @@ sub pulse_progress_bar {
     print "[PROGRESS BAR] Stop pulsing\n";
 
     return 0;
+}
+
+sub get_gui_instance {
+    require Biodiverse::GUI::GUIManager;
+    return Biodiverse::GUI::GUIManager->instance;
 }
 
 1;

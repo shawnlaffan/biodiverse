@@ -13,7 +13,6 @@ use Cwd;
 
 our $VERSION = '6.99_001';
 
-use Biodiverse::GUI::GUIManager;
 use Ref::Util qw { :all };
 
 use Biodiverse::Common::IO;
@@ -27,6 +26,7 @@ sub Run {
     my $title = shift;
     my @suffixes = @_;
 
+    require Biodiverse::GUI::GUIManager;
     my $gui = Biodiverse::GUI::GUIManager->instance;
 
     my $builder = Gtk3::Builder->new();
